@@ -65,6 +65,14 @@ func (c *Conversation) Trim(cfg config.MemoryConfig) {
 	}
 	c.Messages = append([]openai.Message{}, c.Messages[keepStart:]...)
 
+	// Reasoning only matters for replaying recent turns; older copies are dead
+	// weight once their turn leaves the window.
+	if latest := latestTurnStart(c.Messages); latest > 0 {
+		for i := 0; i < latest; i++ {
+			c.Messages[i].ReasoningContent = ""
+		}
+	}
+
 	if cfg.MaxToolResultChars > 0 {
 		for i := range c.Messages {
 			message := &c.Messages[i]

@@ -129,6 +129,62 @@ func TestLegacyMaxToolRoundsIsMapped(t *testing.T) {
 	}
 }
 
+func TestReasoningNormalization(t *testing.T) {
+	rc := NormalizeReasoning(ReasoningConfig{Style: "DeepSeek", Effort: "xhigh"})
+	if rc.Style != "deepseek" {
+		t.Fatalf("style = %q", rc.Style)
+	}
+	if rc.Effort != "max" {
+		t.Fatalf("effort = %q, want max", rc.Effort)
+	}
+	if rc.Replay != "never" {
+		t.Fatalf("replay = %q, want never", rc.Replay)
+	}
+	if !rc.ShowThinking() {
+		t.Fatal("show should default to true")
+	}
+	if NormalizeReasoning(ReasoningConfig{Style: "unknown"}).Enabled() {
+		t.Fatal("unknown style must disable the feature instead of guessing")
+	}
+	if NormalizeReasoning(ReasoningConfig{Style: "off"}).Enabled() {
+		t.Fatal(`style "off" must disable the feature`)
+	}
+}
+
+func TestReasoningProfileOverridesTopLevel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "w7a.json")
+	data := `{
+		"reasoning": {"style": "deepseek", "effort": "low", "replay": "always"},
+		"models": {
+			"deep": {
+				"model": "deep-model",
+				"reasoning": {"effort": "high", "budget_tokens": 4096}
+			}
+		}
+	}`
+	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := cfg.ResolveModel("deep")
+	if resolved.Reasoning.Style != "deepseek" {
+		t.Fatalf("style = %q, want inherited deepseek", resolved.Reasoning.Style)
+	}
+	if resolved.Reasoning.Effort != "high" {
+		t.Fatalf("effort = %q, want high", resolved.Reasoning.Effort)
+	}
+	if resolved.Reasoning.BudgetTokens != 4096 {
+		t.Fatalf("budget = %d", resolved.Reasoning.BudgetTokens)
+	}
+	if resolved.Reasoning.Replay != "always" {
+		t.Fatalf("replay = %q, want inherited always", resolved.Reasoning.Replay)
+	}
+}
+
 func TestLoadActiveModelProfileOverridesBaseModel(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agent.json")

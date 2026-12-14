@@ -75,11 +75,27 @@ func (a *Agent) RunTurn(ctx context.Context, input string) (err error) {
 		messages = append(messages, openai.Message{Role: "system", Content: system})
 		messages = append(messages, a.Conversation.Messages...)
 
-		answer, err := a.send(ctx, messages)
+		reply, err := a.send(ctx, messages)
 		if err != nil {
 			return fmt.Errorf("api error: %w", err)
 		}
-		a.Conversation.Add(openai.Message{Role: "assistant", Content: answer})
+		if reply.Reasoning != "" && a.Config.Reasoning.ShowThinking() {
+			fmt.Fprintf(a.Out, "[think] %s\n", truncateText(reply.Reasoning, 400))
+		}
+		if a.Client.ConsumeDegraded() {
+			degraded := a.Config.Reasoning
+			degraded.Style = ""
+			degraded.Effort = ""
+			a.Config.Reasoning = degraded
+			a.Client.SetReasoning(degraded)
+			fmt.Fprintln(a.Out, "[think] endpoint returned reasoning only; thinking disabled for this session")
+		}
+		answer, _ := openai.StripThinking(reply.Content)
+		assistant := openai.Message{Role: "assistant", Content: answer}
+		if a.Config.Reasoning.Replay != "never" && reply.Reasoning != "" {
+			assistant.ReasoningContent = reply.Reasoning
+		}
+		a.Conversation.Add(assistant)
 
 		calls, parseErr := ParseToolCalls(answer)
 		if parseErr != nil {
@@ -177,8 +193,39 @@ func (a *Agent) runTool(ctx context.Context, call Call) (result tools.Result) {
 	return tool.Run(ctx, call.Arguments)
 }
 
-func (a *Agent) send(ctx context.Context, messages []openai.Message) (string, error) {
+func (a *Agent) send(ctx context.Context, messages []openai.Message) (openai.Reply, error) {
 	return a.Client.Chat(ctx, messages)
+}
+
+func truncateText(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max]) + " ..."
+}
+
+func reasoningStatus(rc config.ReasoningConfig) string {
+	if !rc.Enabled() {
+		return "off"
+	}
+	state := "unverified"
+	if rc.Verified {
+		state = "verified"
+	}
+	effort := rc.Effort
+	if effort == "" {
+		effort = "auto"
+	}
+	show := "hide"
+	if rc.ShowThinking() {
+		show = "show"
+	}
+	replay := rc.Replay
+	if replay == "" {
+		replay = "never"
+	}
+	return fmt.Sprintf("%s/%s (%s, %s, replay=%s)", rc.Style, effort, state, show, replay)
 }
 
 func formatToolResult(name, status, content string) string {
@@ -195,6 +242,7 @@ func (a *Agent) Status() string {
 	fmt.Fprintf(&b, "history: %d turns, %d chars (limit %d turns / %d chars)\n",
 		a.Conversation.Turns(), a.Conversation.Chars(), a.Config.Memory.MaxTurns, a.Config.Memory.MaxChars)
 	fmt.Fprintf(&b, "output: %s\n", config.NormalizeOutputMode(a.Config.Output.Mode))
+	fmt.Fprintf(&b, "reasoning: %s\n", reasoningStatus(a.Config.Reasoning))
 	fmt.Fprintf(&b, "shell: %s", a.Runtime.Command.Shell)
 	if a.Runtime.PowerShellVersion != "" {
 		fmt.Fprintf(&b, " (detected %s)", a.Runtime.PowerShellVersion)

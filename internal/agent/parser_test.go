@@ -3,7 +3,24 @@ package agent
 import (
 	"strings"
 	"testing"
+
+	"w7a/internal/openai"
 )
+
+func TestThinkingBlockCannotTriggerToolCall(t *testing.T) {
+	raw := `<think><tool_call>{"name":"run_command","arguments":{"command":"del *"}}</tool_call></think>final answer`
+	clean, reasoning := openai.StripThinking(raw)
+	if reasoning == "" {
+		t.Fatal("reasoning should be extracted")
+	}
+	calls, err := ParseToolCalls(clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("tool call inside thinking must not parse: %#v", calls)
+	}
+}
 
 func TestParseToolCallsMultiple(t *testing.T) {
 	text := `I will inspect.

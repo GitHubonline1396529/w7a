@@ -22,6 +22,17 @@
   "insecure_skip_verify": false,
   "headers": {},
 
+  "reasoning": {
+    "style": "",
+    "effort": "off",
+    "budget_tokens": 0,
+    "max_tokens": 0,
+    "show": true,
+    "replay": "never",
+    "verified": false,
+    "extra_body": {}
+  },
+
   "tools": {
     "workspace": ".",
     "confirm_outside_workspace": true,

@@ -101,6 +101,7 @@ func newClient(base string, cfg config.Config) *openai.Client {
 		CAFile:             absMaybe(base, cfg.CAFile),
 		InsecureSkipVerify: cfg.InsecureSkipVerify,
 		Headers:            cfg.Headers,
+		Reasoning:          cfg.Reasoning,
 	})
 }
 
@@ -147,6 +148,14 @@ func chat(env *runtimeEnv) error {
 			continue
 		case line == "/mode":
 			fmt.Printf("output mode: %s\n", config.NormalizeOutputMode(env.cfg.Output.Mode))
+			continue
+		case line == "/think":
+			fmt.Println("reasoning:", reasoningLabel(ag.Config.Reasoning))
+			continue
+		case strings.HasPrefix(line, "/think "):
+			if thinkErr := setThinking(env, ag, strings.TrimSpace(strings.TrimPrefix(line, "/think "))); thinkErr != nil {
+				fmt.Println("think error:", thinkErr)
+			}
 			continue
 		case strings.HasPrefix(line, "/mode "):
 			mode := config.NormalizeOutputMode(strings.TrimSpace(strings.TrimPrefix(line, "/mode ")))
@@ -338,6 +347,61 @@ func switchModel(env *runtimeEnv, name string) error {
 	return nil
 }
 
+var reasoningStyles = map[string]bool{
+	"deepseek": true,
+	"openai":   true,
+	"qwen":     true,
+	"glm":      true,
+	"custom":   true,
+}
+
+// setThinking applies a session-only reasoning override. It never writes the
+// config file: /model switches rebuild the client from the stored profile.
+func setThinking(env *runtimeEnv, ag *agent.Agent, arg string) error {
+	fields := strings.Fields(strings.ToLower(arg))
+	if len(fields) == 0 || len(fields) > 2 {
+		return errors.New("usage: /think <off|low|medium|high|max> or /think <style> <level>")
+	}
+	rc := env.active.Reasoning
+	if len(fields) == 1 {
+		if reasoningStyles[fields[0]] {
+			rc.Style = fields[0]
+		} else {
+			rc.Effort = fields[0]
+		}
+	} else {
+		if !reasoningStyles[fields[0]] {
+			return fmt.Errorf("unknown reasoning style %q (deepseek|openai|qwen|glm|custom)", fields[0])
+		}
+		rc.Style = fields[0]
+		rc.Effort = fields[1]
+	}
+	rc = config.NormalizeReasoning(rc)
+	if !rc.Enabled() && rc.Effort != "" && rc.Effort != "off" {
+		return errors.New("no reasoning style configured; use /think <style> <level>, e.g. /think deepseek high")
+	}
+	env.active.Reasoning = rc
+	ag.Config.Reasoning = rc
+	ag.Client.SetReasoning(rc)
+	fmt.Println("reasoning:", reasoningLabel(rc))
+	return nil
+}
+
+func reasoningLabel(rc config.ReasoningConfig) string {
+	if !rc.Enabled() {
+		return "off"
+	}
+	effort := rc.Effort
+	if effort == "" {
+		effort = "auto"
+	}
+	state := "unverified"
+	if rc.Verified {
+		state = "verified"
+	}
+	return fmt.Sprintf("%s/%s (%s)", rc.Style, effort, state)
+}
+
 func printModels(env *runtimeEnv) {
 	if len(env.cfg.Models) == 0 {
 		fmt.Printf("default: %s (%s)\n", env.cfg.Model, env.cfg.BaseURL)
@@ -431,6 +495,7 @@ Chat commands:
   /model
   /model <name>
   /mode [prompt|markdown]
+  /think [style] [level]
   /undo
   /quit`)
 }
@@ -446,6 +511,9 @@ func chatHelp() {
   /model <name>  switch model profile and save config
   /mode          show the current output mode
   /mode <mode>   set output mode for this session: prompt or markdown
+  /think         show reasoning style and effort
+  /think <level> set effort: off|low|medium|high|max
+  /think <style> <level> set dialect (deepseek|openai|qwen|glm|custom) and effort
   /undo          restore the last file backup in this session
   /quit          exit`)
 }

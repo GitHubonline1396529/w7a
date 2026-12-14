@@ -18,6 +18,7 @@ type Config struct {
 	CAFile             string                  `json:"ca_file"`
 	InsecureSkipVerify bool                    `json:"insecure_skip_verify"`
 	Headers            map[string]string       `json:"headers"`
+	Reasoning          ReasoningConfig         `json:"reasoning"`
 	Tools              ToolsConfig             `json:"tools"`
 	Command            CommandConfig           `json:"command"`
 	Memory             MemoryConfig            `json:"memory"`
@@ -26,10 +27,109 @@ type Config struct {
 }
 
 type ModelProfile struct {
-	BaseURL string            `json:"base_url"`
-	Model   string            `json:"model"`
-	APIKey  string            `json:"api_key"`
-	Headers map[string]string `json:"headers"`
+	BaseURL   string            `json:"base_url"`
+	Model     string            `json:"model"`
+	APIKey    string            `json:"api_key"`
+	Headers   map[string]string `json:"headers"`
+	Reasoning *ReasoningConfig  `json:"reasoning,omitempty"`
+}
+
+// ReasoningConfig controls the "thinking" extension of OpenAI-compatible
+// endpoints. Style selects the wire dialect; an empty style disables the
+// feature and keeps the request body identical to a build without it.
+type ReasoningConfig struct {
+	Style        string                     `json:"style"`
+	Effort       string                     `json:"effort"`
+	BudgetTokens int                        `json:"budget_tokens"`
+	MaxTokens    int                        `json:"max_tokens"`
+	Show         *bool                      `json:"show"`
+	Replay       string                     `json:"replay"`
+	Verified     bool                       `json:"verified"`
+	ExtraBody    map[string]json.RawMessage `json:"extra_body"`
+}
+
+var reasoningStyles = map[string]bool{
+	"": true, "deepseek": true, "openai": true, "qwen": true, "glm": true, "custom": true,
+}
+
+// NormalizeReasoning canonicalizes user input. Unknown styles disable the
+// feature instead of guessing a dialect: a wrong guess fails silently.
+func NormalizeReasoning(rc ReasoningConfig) ReasoningConfig {
+	style := strings.ToLower(strings.TrimSpace(rc.Style))
+	switch style {
+	case "off", "none", "disabled", "false":
+		style = ""
+	}
+	if !reasoningStyles[style] {
+		style = ""
+	}
+	rc.Style = style
+
+	effort := strings.ToLower(strings.TrimSpace(rc.Effort))
+	switch effort {
+	case "auto", "default":
+		effort = ""
+	case "none", "disabled":
+		effort = "off"
+	case "minimal":
+		effort = "low"
+	case "xhigh", "extra-high", "extra_high":
+		effort = "max"
+	}
+	switch effort {
+	case "", "off", "low", "medium", "high", "max":
+	default:
+		effort = ""
+	}
+	rc.Effort = effort
+
+	switch strings.ToLower(strings.TrimSpace(rc.Replay)) {
+	case "always":
+		rc.Replay = "always"
+	case "tool_turns_only", "tools":
+		rc.Replay = "tool_turns_only"
+	default:
+		rc.Replay = "never"
+	}
+	if rc.BudgetTokens < 0 {
+		rc.BudgetTokens = 0
+	}
+	if rc.MaxTokens < 0 {
+		rc.MaxTokens = 0
+	}
+	return rc
+}
+
+func (rc ReasoningConfig) Enabled() bool { return rc.Style != "" }
+
+func (rc ReasoningConfig) ShowThinking() bool { return rc.Show == nil || *rc.Show }
+
+func mergeReasoning(base, over ReasoningConfig) ReasoningConfig {
+	merged := NormalizeReasoning(base)
+	o := NormalizeReasoning(over)
+	if strings.TrimSpace(over.Style) != "" {
+		merged.Style = o.Style
+	}
+	if strings.TrimSpace(over.Effort) != "" {
+		merged.Effort = o.Effort
+	}
+	if over.BudgetTokens > 0 {
+		merged.BudgetTokens = over.BudgetTokens
+	}
+	if over.MaxTokens > 0 {
+		merged.MaxTokens = over.MaxTokens
+	}
+	if over.Show != nil {
+		merged.Show = over.Show
+	}
+	if strings.TrimSpace(over.Replay) != "" {
+		merged.Replay = o.Replay
+	}
+	merged.Verified = over.Verified
+	if over.ExtraBody != nil {
+		merged.ExtraBody = over.ExtraBody
+	}
+	return merged
 }
 
 type ToolsConfig struct {
@@ -112,6 +212,7 @@ func Default() Config {
 		TimeoutSeconds: 120,
 		Headers:        map[string]string{},
 		Models:         map[string]ModelProfile{},
+		Reasoning:      ReasoningConfig{Replay: "never"},
 		Tools: ToolsConfig{
 			Workspace:               ".",
 			ConfirmOutsideWorkspace: true,
@@ -355,6 +456,7 @@ func applyDefaults(cfg *Config) {
 		cfg.Skills.MaxFiles = def.Skills.MaxFiles
 	}
 	cfg.Output.Mode = NormalizeOutputMode(cfg.Output.Mode)
+	cfg.Reasoning = NormalizeReasoning(cfg.Reasoning)
 }
 
 func (cfg Config) ResolveModel(name string) Config {
@@ -387,6 +489,9 @@ func (cfg Config) ResolveModel(name string) Config {
 			merged[k] = v
 		}
 		cfg.Headers = merged
+	}
+	if profile.Reasoning != nil {
+		cfg.Reasoning = mergeReasoning(cfg.Reasoning, *profile.Reasoning)
 	}
 	cfg.ActiveModel = name
 	return cfg
