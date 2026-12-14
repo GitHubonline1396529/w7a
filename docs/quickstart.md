@@ -94,6 +94,54 @@ session is trimmed by complete user turns and a character budget:
 Use `/status` to see the current turn/character usage, and `/clear` to start a
 new in-memory session.
 
+## Reasoning (thinking)
+
+Endpoints disagree on how to turn thinking on and how to set its strength, so
+w7a does not guess. Declare the dialect on the model profile:
+
+```json
+"models": {
+  "deepseek": {
+    "reasoning": {
+      "style": "deepseek",
+      "effort": "high",
+      "replay": "never",
+      "verified": false
+    }
+  }
+}
+```
+
+| `style` | Sends |
+|---|---|
+| `deepseek` | `thinking:{type}` plus `reasoning_effort` |
+| `openai` | `reasoning_effort` |
+| `qwen` | `enable_thinking` (plus `thinking_budget`) |
+| `glm` | `thinking:{type}` |
+| `custom` | only what you put in `extra_body` |
+
+- An empty `style` disables the feature and keeps the request unchanged.
+- `effort`: `off`, `low`, `medium`, `high`, `max`, or empty for the endpoint default.
+- `replay`: `never` (default), `tool_turns_only`, `always`. Only gateways that
+  translate protocols need `always`.
+- `verified` flips to `true` only after a real request; `/status` prints
+  `verified` or `unverified`.
+
+Chat commands:
+
+```text
+/think                   show the current dialect and level
+/think high              set the level (session only)
+/think deepseek high     set the dialect and level
+/think off               ask the endpoint to stop thinking
+```
+
+Thinking is printed as `[think] ...` lines, is never parsed for tool calls, and
+is not sent back to the endpoint unless `replay` asks for it. A reply that
+contains thinking but no answer triggers one retry without the reasoning fields,
+then a readable error. DeepSeek direct has been validated on Windows 7; the
+other dialects follow vendor docs and stay `unverified` until tested.
+
 ## Skills
 
 Skills live under `skills\`. The system prompt contains only names and

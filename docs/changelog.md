@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Added reasoning (thinking) support: a `reasoning` block on the top level or a
+  model profile, and the `/think` chat command.
+- Dialects: `deepseek`, `openai`, `qwen`, `glm`, `custom` (via `extra_body`).
+  An empty `style` disables the feature and keeps the request unchanged.
+- Thinking is printed as `[think] ...`, never parsed for tool calls, and is not
+  replayed unless `replay` asks for it.
+- A reply with thinking but no answer retries once without the reasoning fields,
+  then fails with an actionable message.
+- DeepSeek direct is validated on Windows 7; the other dialects follow vendor
+  docs and show as `unverified` in `/status`.
+
 ## 0.6.2
 
 - Removed automatic console code page switching.

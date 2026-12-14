@@ -185,6 +185,23 @@ func TestReasoningProfileOverridesTopLevel(t *testing.T) {
 	}
 }
 
+func TestExampleConfigLoads(t *testing.T) {
+	cfg, err := Load(filepath.Join("..", "..", "config", "w7a.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Reasoning.Style != "" || cfg.Reasoning.Replay != "never" {
+		t.Fatalf("example reasoning defaults = %#v", cfg.Reasoning)
+	}
+	profile, ok := cfg.Models["deepseek"]
+	if !ok || profile.Reasoning == nil {
+		t.Fatalf("example should show a per-profile reasoning block: %#v", cfg.Models)
+	}
+	if profile.Reasoning.Style != "deepseek" || profile.Reasoning.Effort != "high" {
+		t.Fatalf("example deepseek profile = %#v", profile.Reasoning)
+	}
+}
+
 func TestLoadActiveModelProfileOverridesBaseModel(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agent.json")

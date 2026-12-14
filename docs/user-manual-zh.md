@@ -52,6 +52,9 @@ w7a64.exe version
 /model <name>
 /mode
 /mode prompt|markdown
+/think
+/think <level>
+/think <style> <level>
 /undo
 /quit
 ```
@@ -64,6 +67,9 @@ w7a64.exe version
 - `/model <name>`：切换模型配置并写入 `config\w7a.json`。
 - `/mode`：查看当前输出模式。
 - `/mode prompt|markdown`：切换当前会话的输出模式，不写回配置。
+- `/think`：查看当前思考方言与强度。
+- `/think off|low|medium|high|max`：设置强度，只在当前会话生效，不写回配置。
+- `/think <style> <level>`：同时设置方言，`style` 取值 `deepseek|openai|qwen|glm|custom`。
 - `/undo`：恢复当前会话最近一次文件备份。
 
 模型回复会以 `assistant>` 开头，工具状态以 `[tool]` 开头，协议错误以
@@ -84,6 +90,31 @@ w7a64.exe version
 
 如果你明确要求模型输出 Markdown，控制台会原样显示，可以直接复制。
 需要临时切换时用 `/mode prompt` 或 `/mode markdown`。
+
+### 思考（reasoning）
+
+不同端点开启思考和设置强度的字段不一致，w7a 不做推断，按 model profile 显式声明：
+
+```json
+"models": {
+  "deepseek": {
+    "reasoning": {
+      "style": "deepseek",
+      "effort": "high",
+      "replay": "never",
+      "verified": false
+    }
+  }
+}
+```
+
+- `style` 为空表示关闭，请求体与不支持思考的版本完全一致。
+- `effort`：`off`、`low`、`medium`、`high`、`max`，留空表示交给端点默认。
+- `budget_tokens`：仅 `qwen` 使用，且必须小于 `max_tokens` 才会下发。
+- `replay`：`never`（默认）、`tool_turns_only`、`always`；只有会翻译协议的网关才需要 `always`。
+- `verified` 只有在真机发过请求后才改为 `true`；`/status` 会显示 `verified` 或 `unverified`。
+
+思考内容以 `[think]` 前缀显示，不参与工具解析，也不会混进正文。若端点只返回思考、没有正文和工具调用，w7a 会去掉思考字段重试一次，仍失败则给出可操作的错误。DeepSeek 直连已在 Windows 7 实测；其余方言按厂商文档实现，未验证。
 
 ## 4. 记忆
 
