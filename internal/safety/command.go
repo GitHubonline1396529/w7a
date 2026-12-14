@@ -1,147 +1,181 @@
 package safety
 
 import (
-	"bytes"
-	"context"
-	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 )
 
-type CommandPolicy struct {
-	Enabled         bool
+type Options struct {
+	Shell           string
 	ConfirmPrefixes []string
+	ConfirmCmdlets  []string
+	ConfirmPatterns []string
 	BlockedPrefixes []string
-	AuditLog        string
-	MaxOutputBytes  int
+	AlwaysConfirm   bool
 }
 
-type cappedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
+type Analysis struct {
+	Blocked     bool
+	BlockReason string
+	Confirm     bool
+	Reason      string
+	AlwaysKey   string
+	AlwaysLabel string
 }
 
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	written := len(p)
-	if b.limit <= 0 {
-		_, _ = b.buf.Write(p)
-		return written, nil
-	}
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		if remaining > len(p) {
-			remaining = len(p)
-		}
-		_, _ = b.buf.Write(p[:remaining])
-	}
-	if remaining < len(p) {
-		b.truncated = true
-	}
-	return written, nil
+var aliasMap = map[string]string{
+	"rm": "remove-item", "del": "remove-item", "erase": "remove-item",
+	"ri": "remove-item", "rmdir": "remove-item", "rd": "remove-item",
+	"mv": "move-item", "move": "move-item",
+	"cp": "copy-item", "copy": "copy-item", "cpi": "copy-item",
+	"ren": "rename-item", "rename": "rename-item", "rni": "rename-item",
+	"cat": "get-content", "type": "get-content", "gc": "get-content",
+	"iex":   "invoke-expression",
+	"start": "start-process", "saps": "start-process",
+	"kill": "stop-process", "spps": "stop-process",
+	"sc":  "set-content",
+	"ac":  "add-content",
+	"clc": "clear-content", "clear": "clear-content",
+	"ni": "new-item", "mkdir": "new-item", "md": "new-item",
+	"gi":  "get-item",
+	"gci": "get-childitem", "ls": "get-childitem", "dir": "get-childitem",
+	"sls": "select-string",
 }
 
-func (b *cappedBuffer) String() string {
-	text := b.buf.String()
-	if b.truncated {
-		text += "\n[output truncated]"
-	}
-	return text
+var riskyExternal = map[string]bool{
+	"reg": true, "net": true, "netsh": true, "wmic": true, "sc": true,
+	"takeown": true, "icacls": true, "diskpart": true, "cipher": true,
+	"bcdedit": true, "shutdown": true, "powercfg": true, "schtasks": true,
+	"vssadmin": true, "format": true, "del": true, "erase": true,
+	"rd": true, "rmdir": true, "move": true, "copy": true, "xcopy": true,
+	"robocopy": true, "taskkill": true, "cmd": true, "command": true,
+	"powershell": true, "pwsh": true, "cmd.exe": true,
 }
 
-func (p CommandPolicy) Validate(command string) error {
+var riskyPatterns = []string{
+	"frombase64string", "-encodedcommand", "-enc ", "iex ",
+	"invoke-expression", "downloadstring", "webclient", "scriptblock",
+	"add-type", "[system.", "::", "new-object", "start-process",
+	"invoke-command", "enter-pssession", "new-pssession",
+}
+
+func Analyze(command string, opts Options) Analysis {
 	command = strings.TrimSpace(command)
 	if command == "" {
-		return errors.New("empty command")
-	}
-	if !p.Enabled {
-		return errors.New("command execution is disabled")
+		return Analysis{Blocked: true, BlockReason: "empty command"}
 	}
 	lower := strings.ToLower(command)
-	for _, blocked := range p.BlockedPrefixes {
-		if hasCommandPrefix(lower, blocked) {
-			return fmt.Errorf("command prefix %q is blocked", strings.TrimSpace(blocked))
+	for _, blocked := range opts.BlockedPrefixes {
+		for _, segment := range splitSegments(command) {
+			raw, norm := tokenNames(segment)
+			if tokenMatches(raw, blocked) || tokenMatches(norm, blocked) {
+				return Analysis{Blocked: true, BlockReason: "command prefix \"" + strings.TrimSpace(blocked) + "\" is blocked"}
+			}
+			if tokenMatches(raw, "cmd") || tokenMatches(norm, "cmd") ||
+				tokenMatches(raw, "powershell") || tokenMatches(norm, "powershell") {
+				for _, token := range nestedTokens(segment) {
+					if tokenMatches(token, blocked) {
+						return Analysis{Blocked: true, BlockReason: "command prefix \"" + strings.TrimSpace(blocked) + "\" is blocked"}
+					}
+				}
+			}
 		}
 	}
-	return nil
-}
 
-func (p CommandPolicy) RequiresConfirmation(command string) bool {
-	lower := strings.ToLower(strings.TrimSpace(command))
-	for _, confirm := range p.ConfirmPrefixes {
-		if hasCommandPrefix(lower, confirm) {
-			return true
+	var reasons []string
+	var keys []string
+	var labels []string
+	seenTokens := map[string]bool{}
+	seenPatterns := map[string]bool{}
+	add := func(reason, key, label string) {
+		if reason == "" {
+			return
+		}
+		for _, existing := range reasons {
+			if existing == reason {
+				return
+			}
+		}
+		reasons = append(reasons, reason)
+		keys = append(keys, key)
+		labels = append(labels, label)
+	}
+	addToken := func(token, reason, key, label string) {
+		token = baseName(normalizeToken(token))
+		if token == "" || seenTokens[token] {
+			return
+		}
+		seenTokens[token] = true
+		add(reason, key, label)
+	}
+
+	if opts.AlwaysConfirm {
+		add("always_confirm is enabled", "always_confirm", "all commands")
+	}
+	if hasFileRedirection(command) && opts.Shell != "cmd" {
+		add("shell output redirection; prefer write_file/edit_file", "redirect", "shell redirection")
+	}
+
+	for _, segment := range splitSegments(command) {
+		raw, norm := tokenNames(segment)
+		if raw == "" && norm == "" {
+			continue
+		}
+		if tokenMatches(raw, "cmd") || tokenMatches(norm, "cmd") ||
+			tokenMatches(raw, "powershell") || tokenMatches(norm, "powershell") ||
+			tokenMatches(raw, "pwsh") || tokenMatches(norm, "pwsh") {
+			base := baseName(norm)
+			addToken(base, "nested shell invocation", "nested:"+base, "nested "+base)
+		}
+		for _, prefix := range opts.ConfirmPrefixes {
+			if tokenMatches(raw, prefix) || tokenMatches(norm, prefix) {
+				base := baseName(norm)
+				addToken(base, "high-risk command \""+base+"\"",
+					"prefix:"+base, base)
+			}
+		}
+		for _, cmdlet := range opts.ConfirmCmdlets {
+			if tokenMatches(norm, cmdlet) {
+				base := baseName(norm)
+				addToken(base, "high-risk cmdlet \""+strings.TrimSpace(cmdlet)+"\"",
+					"cmdlet:"+base, base)
+			}
+		}
+		if opts.Shell == "powershell" && riskyExternal[baseName(norm)] && !isBuiltinFileRead(raw, norm) {
+			base := baseName(norm)
+			addToken(base, "high-risk executable \""+base+"\"", "exe:"+base, base)
 		}
 	}
-	return false
-}
 
-func (p CommandPolicy) Run(ctx context.Context, command string) (string, error) {
-	if err := p.Validate(command); err != nil {
-		return "", err
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(timeoutCtx, "cmd.exe", "/C", command)
-	} else {
-		cmd = exec.CommandContext(timeoutCtx, "/bin/sh", "-c", command)
-	}
-	out := cappedBuffer{limit: p.MaxOutputBytes}
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	text := out.String()
-	_ = p.audit(command, err)
-	return text, err
-}
-
-func (p CommandPolicy) audit(command string, runErr error) error {
-	if p.AuditLog == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p.AuditLog), 0755); err != nil {
-		return err
-	}
-	status := "ok"
-	if runErr != nil {
-		status = runErr.Error()
-	}
-	line := time.Now().Format(time.RFC3339) + "\t" + auditField(status) + "\t" + auditField(command) + "\n"
-	f, err := os.OpenFile(p.AuditLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString(line)
-	return err
-}
-
-func auditField(value string) string {
-	replacer := strings.NewReplacer("\\", "\\\\", "\r", "\\r", "\n", "\\n", "\t", "\\t")
-	return replacer.Replace(value)
-}
-
-func hasCommandPrefix(command, prefix string) bool {
-	prefix = strings.ToLower(strings.TrimSpace(prefix))
-	if prefix == "" {
-		return false
-	}
-	for _, segment := range splitCommandSegments(command) {
-		if commandSegmentHasPrefix(segment, prefix) {
-			return true
+	for _, pattern := range append(append([]string{}, riskyPatterns...), opts.ConfirmPatterns...) {
+		pattern = strings.ToLower(strings.TrimSpace(pattern))
+		if pattern == "" || seenPatterns[pattern] {
+			continue
+		}
+		if strings.Contains(lower, pattern) {
+			seenPatterns[pattern] = true
+			add("command contains \""+pattern+"\"", "pattern:"+pattern, pattern)
 		}
 	}
-	return false
+
+	if len(reasons) == 0 {
+		return Analysis{}
+	}
+	return Analysis{
+		Confirm:     true,
+		Reason:      strings.Join(reasons, "; "),
+		AlwaysKey:   keys[0],
+		AlwaysLabel: labels[0],
+	}
 }
 
-func splitCommandSegments(command string) []string {
+func isBuiltinFileRead(raw, norm string) bool {
+	// `type`/`cat`/`get-content` are read-only even though `type` is a cmd alias.
+	return tokenMatches(raw, "type") || tokenMatches(raw, "cat") ||
+		tokenMatches(norm, "get-content") || tokenMatches(norm, "get-childitem") ||
+		tokenMatches(raw, "dir") || tokenMatches(raw, "ls")
+}
+
+func splitSegments(command string) []string {
 	var segments []string
 	start := 0
 	var quote byte
@@ -152,7 +186,7 @@ func splitCommandSegments(command string) []string {
 			escaped = false
 			continue
 		}
-		if ch == '^' {
+		if ch == '`' || ch == '^' {
 			escaped = true
 			continue
 		}
@@ -162,11 +196,11 @@ func splitCommandSegments(command string) []string {
 			}
 			continue
 		}
-		if ch == '"' {
+		if ch == '\'' || ch == '"' {
 			quote = ch
 			continue
 		}
-		if strings.ContainsRune("&|;\r\n()", rune(ch)) {
+		if strings.ContainsRune("&|;\r\n(){}", rune(ch)) {
 			if segment := strings.TrimSpace(command[start:i]); segment != "" {
 				segments = append(segments, segment)
 			}
@@ -179,95 +213,134 @@ func splitCommandSegments(command string) []string {
 	return segments
 }
 
-func commandSegmentHasPrefix(segment, prefix string) bool {
-	command := strings.ToLower(strings.TrimSpace(segment))
-	command = strings.TrimSpace(strings.TrimLeft(command, "@"))
-	if command == "" {
-		return false
+func tokenNames(segment string) (raw string, normalized string) {
+	segment = strings.TrimSpace(segment)
+	segment = strings.TrimLeft(segment, "&")
+	segment = strings.TrimSpace(segment)
+	if segment == "" {
+		return "", ""
 	}
-	if matchesCommandStart(command, prefix) {
-		return true
+	if strings.HasPrefix(segment, ". ") || strings.HasPrefix(segment, ".\\") || strings.HasPrefix(segment, "./") {
+		segment = strings.TrimSpace(strings.TrimPrefix(segment, "."))
 	}
-	executable, rest := firstCommand(command)
-	if executable == "" {
-		return false
+	if segment == "" {
+		return "", ""
 	}
-	executable = strings.ReplaceAll(executable, `\`, "/")
-	if slash := strings.LastIndex(executable, "/"); slash >= 0 {
-		executable = executable[slash+1:]
+	if segment[0] == '\'' || segment[0] == '"' {
+		quote := segment[0]
+		if end := strings.IndexByte(segment[1:], quote); end >= 0 {
+			raw = segment[1 : end+1]
+		} else {
+			raw = strings.Trim(segment, `"'`)
+		}
+	} else {
+		if end := strings.IndexAny(segment, " \t"); end >= 0 {
+			raw = segment[:end]
+		} else {
+			raw = segment
+		}
 	}
-	if matchesCommandStart(executable, prefix) {
-		return true
-	}
-	if nested := nestedWindowsCommand(executable, rest); nested != "" {
-		return hasCommandPrefix(nested, prefix)
-	}
-	return false
+	raw = strings.Trim(raw, `"'`)
+	normalized = normalizeToken(raw)
+	return raw, normalized
 }
 
-func matchesCommandStart(command, prefix string) bool {
-	if command == prefix {
-		return true
+func normalizeToken(token string) string {
+	token = strings.ToLower(strings.TrimSpace(strings.Trim(token, `"'`)))
+	token = strings.ReplaceAll(token, "/", `\`)
+	if slash := strings.LastIndex(token, `\`); slash >= 0 {
+		token = token[slash+1:]
 	}
-	if !strings.HasPrefix(command, prefix) || len(command) <= len(prefix) {
-		return false
+	for _, ext := range []string{".exe", ".com", ".bat", ".cmd", ".ps1"} {
+		token = strings.TrimSuffix(token, ext)
 	}
-	next := command[len(prefix)]
-	return next == '.' || next == ' ' || next == '\t'
-}
-
-func firstCommandToken(command string) string {
-	token, _ := firstCommand(command)
+	if alias, ok := aliasMap[token]; ok {
+		return alias
+	}
 	return token
 }
 
-func firstCommand(command string) (string, string) {
-	command = strings.TrimSpace(command)
-	if command == "" {
-		return "", ""
+func nestedTokens(segment string) []string {
+	segment = strings.TrimSpace(segment)
+	if segment == "" {
+		return nil
 	}
-	if command[0] == '\'' || command[0] == '"' {
-		if end := strings.IndexByte(command[1:], command[0]); end >= 0 {
-			return command[1 : end+1], strings.TrimSpace(command[end+2:])
-		}
-		return command[1:], ""
+	if end := strings.IndexAny(segment, " \t"); end >= 0 {
+		segment = segment[end+1:]
+	} else {
+		return nil
 	}
-	if end := strings.IndexAny(command, " \t"); end >= 0 {
-		return command[:end], strings.TrimSpace(command[end:])
-	}
-	return command, ""
+	return strings.Fields(segment)
 }
 
-func nestedWindowsCommand(executable, rest string) string {
-	name := strings.ToLower(executable)
-	for _, ext := range []string{".exe", ".com", ".bat", ".cmd"} {
-		name = strings.TrimSuffix(name, ext)
+func baseName(token string) string {
+	token = strings.ToLower(strings.TrimSpace(token))
+	token = strings.ReplaceAll(token, "/", `\`)
+	if slash := strings.LastIndex(token, `\`); slash >= 0 {
+		token = token[slash+1:]
 	}
-	value := strings.TrimSpace(rest)
-	if name == "call" {
-		return stripOuterDoubleQuotes(value)
+	for _, ext := range []string{".exe", ".com", ".bat", ".cmd", ".ps1"} {
+		token = strings.TrimSuffix(token, ext)
 	}
-	if name != "cmd" && name != "command" && name != "%comspec%" {
-		return ""
-	}
-	for value != "" {
-		option, remaining := firstCommand(value)
-		option = strings.ToLower(option)
-		if option == "/c" || option == "/k" {
-			return stripOuterDoubleQuotes(remaining)
-		}
-		if !strings.HasPrefix(option, "/") {
-			return ""
-		}
-		value = remaining
-	}
-	return ""
+	return token
 }
 
-func stripOuterDoubleQuotes(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
-		return value[1 : len(value)-1]
+func tokenMatches(token, expected string) bool {
+	token = baseName(normalizeToken(token))
+	expected = baseName(normalizeToken(expected))
+	if token == "" || expected == "" {
+		return false
 	}
-	return value
+	if token == expected {
+		return true
+	}
+	if !strings.HasPrefix(token, expected) || len(token) <= len(expected) {
+		return false
+	}
+	next := token[len(expected)]
+	return next == '.' || next == '-' || next == ' ' || next == '\t'
+}
+
+func hasFileRedirection(command string) bool {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(command); i++ {
+		ch := command[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '`' || ch == '^' {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = ch
+			continue
+		}
+		if ch == '>' {
+			rest := strings.TrimSpace(command[i+1:])
+			rest = strings.TrimPrefix(rest, ">")
+			rest = strings.TrimSpace(rest)
+			if rest == "" {
+				return true
+			}
+			target := rest
+			if end := strings.IndexAny(target, " \t;&|"); end >= 0 {
+				target = target[:end]
+			}
+			switch strings.ToLower(strings.Trim(target, `"'`)) {
+			case "$null", "nul", "&1", "&2":
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }

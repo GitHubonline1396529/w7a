@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -20,7 +19,6 @@ type Config struct {
 	BaseURL            string
 	Model              string
 	APIKey             string
-	Stream             bool
 	TimeoutSeconds     int
 	CAFile             string
 	InsecureSkipVerify bool
@@ -40,7 +38,6 @@ type Message struct {
 type chatRequest struct {
 	Model       string    `json:"model"`
 	Messages    []Message `json:"messages"`
-	Stream      bool      `json:"stream,omitempty"`
 	Temperature float64   `json:"temperature,omitempty"`
 }
 
@@ -50,15 +47,6 @@ type chatResponse struct {
 			Role    string `json:"role"`
 			Content string `json:"content"`
 		} `json:"message"`
-	} `json:"choices"`
-	Error *apiError `json:"error,omitempty"`
-}
-
-type streamResponse struct {
-	Choices []struct {
-		Delta struct {
-			Content string `json:"content"`
-		} `json:"delta"`
 	} `json:"choices"`
 	Error *apiError `json:"error,omitempty"`
 }
@@ -77,7 +65,7 @@ func New(cfg Config) *Client {
 }
 
 func (c *Client) Chat(ctx context.Context, messages []Message) (string, error) {
-	body, err := json.Marshal(chatRequest{Model: c.cfg.Model, Messages: messages, Stream: false})
+	body, err := json.Marshal(chatRequest{Model: c.cfg.Model, Messages: messages})
 	if err != nil {
 		return "", err
 	}
@@ -109,63 +97,6 @@ func (c *Client) Chat(ctx context.Context, messages []Message) (string, error) {
 		return "", errors.New("chat API returned no choices")
 	}
 	return decoded.Choices[0].Message.Content, nil
-}
-
-func (c *Client) ChatStream(ctx context.Context, messages []Message, onDelta func(string)) (string, error) {
-	body, err := json.Marshal(chatRequest{Model: c.cfg.Model, Messages: messages, Stream: true})
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL, bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	c.addHeaders(req)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("chat API status %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
-	}
-	var full strings.Builder
-	scanner := bufio.NewScanner(resp.Body)
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, ":") {
-			continue
-		}
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "[DONE]" {
-			break
-		}
-		var decoded streamResponse
-		if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-			return full.String(), err
-		}
-		if decoded.Error != nil {
-			return full.String(), errors.New(decoded.Error.Message)
-		}
-		if len(decoded.Choices) == 0 {
-			continue
-		}
-		delta := decoded.Choices[0].Delta.Content
-		if delta != "" {
-			full.WriteString(delta)
-			onDelta(delta)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return full.String(), err
-	}
-	return full.String(), nil
 }
 
 func (c *Client) addHeaders(req *http.Request) {

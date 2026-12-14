@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>w7a - Aero glass orb with terminal prompt</title>
+  <desc>Windows 7 Aero style application icon master, 256x256.</desc>
+  <defs>
+    <radialGradient id="orb" cx="50%" cy="92%" r="78%">
+      <stop offset="0" stop-color="#4FB9DE"/>
+      <stop offset=".18" stop-color="#2F9BC7"/>
+      <stop offset=".40" stop-color="#1A709F"/>
+      <stop offset=".62" stop-color="#0C446E"/>
+      <stop offset=".84" stop-color="#051F3D"/>
+      <stop offset="1" stop-color="#021226"/>
+    </radialGradient>
+
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".52"/>
+      <stop offset=".42" stop-color="#FFFFFF" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="rim" x1=".12" y1="0" x2=".88" y2="1">
+      <stop offset="0" stop-color="#F2FDFF" stop-opacity=".95"/>
+      <stop offset=".30" stop-color="#A6E6FF" stop-opacity=".60"/>
+      <stop offset=".62" stop-color="#2A86D4" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#9BEDFF" stop-opacity=".62"/>
+    </linearGradient>
+
+    <linearGradient id="cursor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C4FFE8"/>
+      <stop offset=".45" stop-color="#6BFFC4"/>
+      <stop offset="1" stop-color="#21B97A"/>
+    </linearGradient>
+
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".52" stop-color="#D2F9FF"/>
+      <stop offset="1" stop-color="#54D9FF"/>
+    </linearGradient>
+
+    <filter id="blur1" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <filter id="blur4" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="blur5" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="blur8" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <filter id="blur12" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="sparkGlow" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="2.6" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <clipPath id="orbClip">
+      <circle cx="128" cy="123" r="116"/>
+    </clipPath>
+  </defs>
+
+  <!-- Compact cast shadow, rear-right -->
+  <ellipse cx="136" cy="239" rx="80" ry="6" fill="#021A33" opacity=".22" filter="url(#blur5)"/>
+
+  <!-- Sphere body -->
+  <circle cx="128" cy="123" r="116" fill="url(#orb)"/>
+
+  <g clip-path="url(#orbClip)">
+    <!-- Reflected light along the lower edge -->
+    <ellipse cx="132" cy="224" rx="82" ry="24" fill="#5AC6E4" opacity=".20" filter="url(#blur12)"/>
+    <ellipse cx="120" cy="230" rx="55" ry="14" fill="#B4F0FF" opacity=".13" filter="url(#blur8)"/>
+
+    <!-- Broad upper-left glass sheen -->
+    <ellipse cx="92" cy="54" rx="62" ry="28" transform="rotate(-18 92 54)" fill="url(#gloss)" filter="url(#blur4)"/>
+    <ellipse cx="82" cy="44" rx="24" ry="8" transform="rotate(-24 82 44)" fill="#FFFFFF" opacity=".70" filter="url(#blur1)"/>
+
+    <!-- Inner rim shading for spherical volume -->
+    <circle cx="128" cy="123" r="111" fill="none" stroke="#021A33" stroke-width="12" opacity=".35" filter="url(#blur8)"/>
+    <circle cx="128" cy="123" r="114.5" fill="none" stroke="#BFF4FF" stroke-width="1.2" opacity=".32"/>
+
+    <!-- Terminal prompt -->
+    <g transform="translate(0,4)" opacity=".65" filter="url(#blur4)">
+      <path d="M 88 96 L 112 128 L 88 160" fill="none" stroke="#021426" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="121" y="151" width="46" height="10" rx="5" fill="#021426"/>
+    </g>
+    <g filter="url(#glow)">
+      <path d="M 88 96 L 112 128 L 88 160" fill="none" stroke="#F4FDFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="121" y="151" width="46" height="10" rx="5" fill="url(#cursor)"/>
+      <rect x="124" y="152.7" width="40" height="2.5" rx="1.25" fill="#FFFFFF" opacity=".30"/>
+    </g>
+  </g>
+
+  <!-- Sphere rim light -->
+  <circle cx="128" cy="123" r="115.2" fill="none" stroke="url(#rim)" stroke-width="2.5"/>
+  <circle cx="128" cy="123" r="116.2" fill="none" stroke="#021226" stroke-opacity=".55" stroke-width="1.2"/>
+
+  <!-- AI sparkle -->
+  <g filter="url(#sparkGlow)">
+    <path d="M 210 33
+             C 211.2 42.8 214.6 46.2 224.4 47.4
+             C 214.6 48.6 211.2 52 210 61.8
+             C 208.8 52 205.4 48.6 195.6 47.4
+             C 205.4 46.2 208.8 42.8 210 33 Z"
+          fill="url(#spark)"/>
+    <circle cx="220" cy="62" r="2.1" fill="#D8FAFF" opacity=".85"/>
+  </g>
+</svg>

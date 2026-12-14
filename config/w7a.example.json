@@ -1,0 +1,136 @@
+{
+  "base_url": "http://127.0.0.1:8000/v1/chat/completions",
+  "model": "local-model",
+  "active_model": "",
+  "models": {
+    "fast": {
+      "base_url": "http://127.0.0.1:8000/v1/chat/completions",
+      "model": "fast-model",
+      "api_key": "",
+      "headers": {}
+    },
+    "deep": {
+      "base_url": "http://127.0.0.1:8000/v1/chat/completions",
+      "model": "deep-model",
+      "api_key": "",
+      "headers": {}
+    }
+  },
+  "api_key": "",
+  "timeout_seconds": 120,
+  "ca_file": "",
+  "insecure_skip_verify": false,
+  "headers": {},
+
+  "tools": {
+    "workspace": ".",
+    "confirm_outside_workspace": true,
+    "confirm_writes": false,
+    "require_read_before_write": true,
+    "max_rounds": 12,
+    "max_calls_per_round": 8,
+    "max_read_bytes": 2097152,
+    "max_write_bytes": 5242880,
+    "max_read_chars": 24000,
+    "max_tool_output_chars": 24000,
+    "max_search_results": 100,
+    "backup_dir": ".w7a/backups",
+    "backup_limit": 20,
+    "backup_max_bytes": 10485760,
+    "new_file_encoding": "utf-8",
+    "default_encoding": "auto",
+    "protected_paths": [
+      "C:\\Windows\\System32\\config",
+      "C:\\Windows\\System32\\drivers",
+      "C:\\Windows\\WinSxS",
+      "C:\\Boot"
+    ]
+  },
+
+  "command": {
+    "enabled": true,
+    "shell": "powershell",
+    "powershell_path": "",
+    "powershell_version": "auto",
+    "fallback_to_cmd": true,
+    "use_encoded_command": true,
+    "execution_policy_bypass": false,
+    "timeout_seconds": 60,
+    "max_output_bytes": 65536,
+    "output_encoding": "auto",
+    "confirm_prefixes": [
+      "del",
+      "erase",
+      "format",
+      "reg",
+      "net",
+      "netsh",
+      "wmic",
+      "shutdown",
+      "sc",
+      "takeown",
+      "icacls",
+      "diskpart",
+      "cipher"
+    ],
+    "confirm_cmdlets": [
+      "remove-item",
+      "move-item",
+      "rename-item",
+      "copy-item",
+      "set-content",
+      "add-content",
+      "out-file",
+      "new-item",
+      "clear-content",
+      "set-item",
+      "set-itemproperty",
+      "new-itemproperty",
+      "remove-itemproperty",
+      "invoke-expression",
+      "start-process",
+      "stop-process",
+      "add-type",
+      "set-executionpolicy",
+      "set-service",
+      "start-service",
+      "stop-service",
+      "stop-computer",
+      "restart-computer"
+    ],
+    "confirm_patterns": [
+      "frombase64string",
+      "-encodedcommand",
+      "iex ",
+      "downloadstring",
+      "scriptblock",
+      "[system.",
+      "::"
+    ],
+    "blocked_prefixes": [],
+    "always_confirm": false,
+    "audit_log": "logs/commands.log"
+  },
+
+  "memory": {
+    "max_turns": 8,
+    "max_chars": 24000,
+    "max_message_chars": 16000,
+    "max_tool_result_chars": 8000,
+    "prune_tool_results": true
+  },
+
+  "skills": {
+    "enabled": true,
+    "dir": "skills",
+    "catalog_description_chars": 300,
+    "max_chars": 12000,
+    "always_max_chars": 2500,
+    "max_files": 20,
+    "trusted_read": true
+  },
+
+  "output": {
+    "mode": "prompt"
+  }
+}

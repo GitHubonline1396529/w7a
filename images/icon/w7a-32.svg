@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>w7a icon, 32x32</title>
+  <defs>
+    <radialGradient id="orb" cx="50%" cy="92%" r="80%">
+      <stop offset="0" stop-color="#4FB9DE"/>
+      <stop offset=".20" stop-color="#2F9BC7"/>
+      <stop offset=".44" stop-color="#1A709F"/>
+      <stop offset=".66" stop-color="#0C446E"/>
+      <stop offset=".86" stop-color="#051F3D"/>
+      <stop offset="1" stop-color="#021226"/>
+    </radialGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".55"/>
+      <stop offset=".55" stop-color="#FFFFFF" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".1" y1="0" x2=".9" y2="1">
+      <stop offset="0" stop-color="#F2FDFF" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#9EE4FF" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#7FE4FF" stop-opacity=".55"/>
+    </linearGradient>
+    <filter id="blur04" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation=".4"/>
+    </filter>
+    <filter id="blur06" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation=".6"/>
+    </filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation=".7" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="clip">
+      <circle cx="16" cy="15" r="14.2"/>
+    </clipPath>
+  </defs>
+
+  <ellipse cx="17.2" cy="29" rx="9.6" ry="1.2" fill="#02152E" opacity=".28" filter="url(#blur06)"/>
+
+  <circle cx="16" cy="15" r="14.2" fill="url(#orb)"/>
+
+  <g clip-path="url(#clip)">
+    <ellipse cx="16.5" cy="27.5" rx="10" ry="3.4" fill="#2F9BC7" opacity=".24" filter="url(#blur06)"/>
+    <ellipse cx="11.5" cy="6.2" rx="8.2" ry="3.4" transform="rotate(-16 11.5 6.2)" fill="url(#gloss)" filter="url(#blur06)"/>
+    <circle cx="16" cy="15" r="13.6" fill="none" stroke="#021A33" stroke-width="1.6" opacity=".30" filter="url(#blur04)"/>
+  </g>
+
+  <circle cx="16" cy="15" r="14" fill="none" stroke="url(#rim)" stroke-width="1.3"/>
+
+  <g transform="translate(0,1)" opacity=".75" filter="url(#blur04)">
+    <path d="M 9.4 9.6 L 12.9 15.2 L 9.4 20.8" fill="none" stroke="#021426" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="14.4" y="18.3" width="7.4" height="2.4" rx="1.2" fill="#021426"/>
+  </g>
+  <g filter="url(#glow)">
+    <path d="M 9.4 9.6 L 12.9 15.2 L 9.4 20.8" fill="none" stroke="#F4FDFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="14.4" y="18.3" width="7.4" height="2.4" rx="1.2" fill="#6BFFC4"/>
+    <rect x="15.3" y="18.8" width="5.6" height=".7" rx=".35" fill="#FFFFFF" opacity=".30"/>
+  </g>
+
+  <path d="M 25.2 3.8 C 25.4 5.7 26 6.3 27.9 6.5 C 26 6.7 25.4 7.3 25.2 9.2 C 25 7.3 24.4 6.7 22.5 6.5 C 24.4 6.3 25 5.7 25.2 3.8 Z" fill="#D9FAFF" opacity=".9"/>
+</svg>

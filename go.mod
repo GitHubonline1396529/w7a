@@ -1,3 +1,3 @@
-module win7-agent
+module w7a
 
 go 1.20

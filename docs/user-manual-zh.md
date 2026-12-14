@@ -1,599 +1,380 @@
-# Win7 Agent 中文操作手册
+# w7a 中文操作手册（v0.6.2）
 
-本文面向在 Windows 7 办公电脑上使用 `Win7 Agent` 的用户。当前版本包含 EXE 正式版和 VS Code 插件版，用于连接公司内网 OpenAI 兼容接口，并提供聊天、文档处理、网页读取、办公 skills、本地记忆、模型切换和受控命令执行能力。EXE 版有时也被称为“单文件版”，目前仍在维护；欢迎针对任一版本提交 Issue，并向 `main` 分支提交 PR。
+本文档对应 Windows 7 SP1 x86/x64 的 EXE/CLI 版本。v0.6 不再以文档起草、网页摘要
+为主要功能，而是把重点放在**操作本机**：读写文件、搜索目录、执行命令、按需加载
+技能。
 
-## 1. EXE 版安装
+## 1. 安装
 
-1. 获取 `agent-win7-x64.zip`。
-2. 解压到普通用户可写目录，例如：
-
-```bat
-D:\tools\agent-win7-x64
-```
-
-3. 进入解压目录，复制配置模板：
-
-```bat
-copy config\agent.example.json config\agent.json
-```
-
-4. 编辑 `config\agent.json`，至少填写：
-
-```json
-{
-  "base_url": "http://你的内网地址/v1/chat/completions",
-  "model": "你的模型名称",
-  "api_key": ""
-}
-```
-
-5. 启动：
+1. 将整个 `w7a` 文件夹解压到普通用户可写目录。
+2. 复制 `config\w7a.example.json` 为 `config\w7a.json`。
+3. 编辑 `config\w7a.json`，至少修改：
+   - `base_url`：内网 OpenAI 兼容的 `/v1/chat/completions` 地址
+   - `model`：模型名称
+   - `api_key`：如果网关需要
+4. 64 位 Windows 运行 `w7a64.exe`，32 位 Windows 运行 `w7a32.exe`：
 
 ```bat
-agent.exe chat
+w7a64.exe chat
 ```
 
-## 1.1 VS Code 插件版安装
-
-Windows 7 只能使用 VS Code 1.70.x，建议固定安装 VS Code 1.70.3。
-
-1. 获取 `win7-agent-vscode-0.4.4.vsix`。
-2. 打开 VS Code。
-3. 进入扩展面板，点击右上角 `...`。
-4. 选择 `Install from VSIX...`，选中 `.vsix` 文件。
-5. 安装后重启 VS Code。
-
-也可以使用命令行：
+## 2. 主命令
 
 ```bat
-code --install-extension win7-agent-vscode-0.4.4.vsix
-```
-
-在 VS Code 设置 JSON 中填写：
-
-```json
-{
-  "win7Agent.baseUrl": "http://你的内网地址/v1/chat/completions",
-  "win7Agent.model": "你的模型名称",
-  "win7Agent.apiKey": ""
-}
-```
-
-打开聊天：
-
-```text
-Win7 Agent: Open Chat
-```
-
-VS Code 插件版支持聊天、模型切换、skills、记忆、当前项目读取、引用文件、引用 skill、文本文件、网页读取、命令执行、项目文件修改、回退修改和办公文档起草；对于 `docx/xlsx`，插件会调用随 VSIX 打包的 `agent.exe` 完成完整读写。
-
-### VS Code 项目能力
-
-聊天窗口按钮：
-
-| 按钮 | 说明 |
-| --- | --- |
-| `Project` | 读取当前 VS Code 打开的项目，把项目下的文本文件加入上下文 |
-| `Ref File` | 选择并引用某个项目文件，会在输入框插入 `@file:路径` |
-| `Skill` | 选择并引用某个 skill，会在输入框插入 `@skill:名称` |
-| `New` | 新建会话，当前会话自动保存在历史会话中 |
-| `Sessions` | 切换历史会话 |
-| `Rename` | 修改当前会话标题 |
-| `Delete` | 删除某个历史会话 |
-| `Rollback` | 回退上一次由插件应用的项目文件修改 |
-
-也可以手写引用：
-
-```text
-请参考 @file:src/app.js 修复这个问题
-请使用 @skill:report 帮我整理项目周报
-```
-
-连续工作模式：
-
-1. 直接输入任务，例如“阅读当前项目并修复配置加载问题”。
-2. 插件默认以连续工作模式运行，没有固定步骤上限。
-3. 插件会自动把项目上下文交给模型，并在模型给出文件修改计划时应用修改。
-4. 每次应用修改都会保存回退点。
-5. 需要停止时，在聊天输入框内连续按两次 `Esc`，会立即中断当前模型请求或正在运行的命令。
-
-聊天消息会把正式回答和辅助内容分开。正式回答默认展开，`Think`、`Agent Action`、`Agent Files` 等内容默认折叠，点击标题可以展开查看。
-
-文件修改格式由模型自动输出，形式如下：
-
-````text
-```agent-files
-{"summary":"修改说明","changes":[{"action":"write","path":"src/app.js","content":"新内容"}]}
-```
-````
-
-支持的文件操作：
-
-- `create`：新增文件，目标已存在时拒绝。
-- `write`：写入完整文件内容。
-- `replace`：在现有文件中精确替换一段文本。
-- `delete`：删除项目内文件。
-
-安全边界：
-
-- 只允许相对当前工作区的路径。
-- `../`、绝对路径、盘符路径会被拒绝。
-- 项目扫描会跳过符号链接，文件修改也不能沿符号链接写出工作区。
-- 默认跳过 `.git`、`node_modules`、`dist`、`build` 等目录。
-- 默认只读取常见文本文件，跳过二进制和过大的文件。
-- 回退只针对插件应用过的文件修改。
-
-### VS Code 会话管理
-
-插件版支持多会话，每个会话的对话历史和上下文相互隔离。
-
-常用命令：
-
-```text
-Win7 Agent: New Session
-Win7 Agent: Switch Session
-Win7 Agent: Rename Current Session
-Win7 Agent: Delete Session
+w7a64.exe chat
+w7a64.exe run "读取当前目录的文件并总结"
+w7a64.exe run --yes "在当前目录创建 notes.txt"
+w7a64.exe tools
+w7a64.exe skills
+w7a64.exe skills show win7-compat
+w7a64.exe model list
+w7a64.exe model use fast
+w7a64.exe version
 ```
 
 说明：
 
-- 点击 `New` 会创建一个空白新会话，当前会话会保留在历史会话中。
-- 点击 `Sessions` 可以切换到历史会话。
-- 点击 `Rename` 可以更改当前会话标题。
-- 点击 `Delete` 可以删除指定历史会话及其上下文。
-- `Clear` 只清空当前会话，不影响其他历史会话。
+- `w7a run` 是一次性执行。
+- `w7a run` 默认非交互；需要确认的操作会被拒绝。只有明确使用 `--yes` 才会自动放行。
+- `w7a tools` 列出 8 个本机工具。
+- `w7a skills` 只列出技能名称、描述和 `[always]` 标记，不加载全文。
 
-## 2. 配置说明
-
-配置文件路径：
+## 3. 聊天内命令
 
 ```text
-config\agent.json
+/help
+/status
+/clear 或 /new
+/skills
+/skills reload
+/skill <name>
+/model
+/model <name>
+/mode
+/mode prompt|markdown
+/undo
+/quit
 ```
 
-常用字段：
+- `/status`：模型、workspace、工具数量、当前历史轮数和字符数。
+- `/clear`：清空当前进程内的会话历史。
+- `/skills`：列出技能。
+- `/skills reload`：重新扫描 `skills\` 目录。
+- `/skill <name>`：人工查看某个技能的完整内容（正常使用时模型会自己调用 `read_skill`）。
+- `/model <name>`：切换模型配置并写入 `config\w7a.json`。
+- `/mode`：查看当前输出模式。
+- `/mode prompt|markdown`：切换当前会话的输出模式，不写回配置。
+- `/undo`：恢复当前会话最近一次文件备份。
 
-| 字段 | 说明 |
-| --- | --- |
-| `base_url` | 内网 OpenAI 兼容接口地址，通常以 `/v1/chat/completions` 结尾 |
-| `model` | 默认模型名称 |
-| `active_model` | 当前启用的模型配置名，留空表示使用默认模型 |
-| `models` | 多模型配置，用于 `agent.exe model use <name>` 或聊天内 `/model <name>` |
-| `api_key` | API Key；如果内网网关不需要鉴权，可以留空 |
-| `stream` | 是否启用流式输出 |
-| `headers` | 调用模型接口时附加的全局 Header |
-| `auth_profiles` | 内网页面的 Cookie/Header/Basic Auth 配置 |
-| `command.enabled` | 是否允许本地命令执行，默认开启 |
-| `command.confirm_prefixes` | 高危命令前缀，命中后需要人工确认 |
-| `command.blocked_prefixes` | 永远拒绝执行的命令前缀，默认空 |
-| `command.max_tool_rounds` | 单次用户请求最多连续执行的工具轮数，默认 8 |
-| `memory.enabled` | 是否启用本地会话记忆 |
-| `memory.session_file` | 记忆保存文件 |
-| `max_content_chars` | 文档和网页送入模型前的最大字符数 |
+模型回复会以 `assistant>` 开头，工具状态以 `[tool]` 开头，协议错误以
+`[protocol]` 开头，避免把模型的话误认为系统通告。
 
-Bearer Token 示例：
+### 输出格式
+
+控制台没有 Markdown 渲染器。默认模式只是**提示模型用纯文本**，不做显示层转换：
 
 ```json
-"api_key": "你的 token"
-```
-
-额外 Header 示例：
-
-```json
-"headers": {
-  "X-Department": "office"
+"output": {
+  "mode": "prompt"
 }
 ```
 
-## 3. 多模型切换
+- `prompt`（默认）：system prompt 要求纯文本；不加 Markdown 解析器。
+- `markdown`：不注入纯文本要求，适合以后接外部渲染工具。
 
-在 `config\agent.json` 中配置模型：
+如果你明确要求模型输出 Markdown，控制台会原样显示，可以直接复制。
+需要临时切换时用 `/mode prompt` 或 `/mode markdown`。
 
-```json
-"models": {
-  "fast": {
-    "base_url": "http://llm.internal/v1/chat/completions",
-    "model": "fast-model",
-    "api_key": "",
-    "stream": true,
-    "headers": {}
-  },
-  "deep": {
-    "base_url": "http://llm.internal/v1/chat/completions",
-    "model": "deep-model",
-    "api_key": "",
-    "stream": true,
-    "headers": {}
-  }
-}
-```
+## 4. 记忆
 
-命令行切换：
+v0.6 **默认不加载任何历史会话**。每次启动 `w7a chat` 都是全新会话，进程退出后
+历史消失。
 
-```bat
-agent.exe model list
-agent.exe model current
-agent.exe model use fast
-```
+单次会话内仍然会控制上下文大小：
 
-聊天中切换：
+- 按完整用户轮次保留最近 `max_turns` 轮；
+- 总字符超过 `max_chars` 时，先裁剪旧工具结果，再丢弃最旧轮次；
+- 最新一轮永远保留；
+- 工具调用和工具结果不会被拆散。
 
-```text
-> /model
-> /model deep
-```
-
-切换后会写回 `config\agent.json` 的 `active_model`。
-
-## 4. 交互聊天
-
-启动：
-
-```bat
-agent.exe chat
-```
-
-常用交互命令：
-
-| 命令 | 说明 |
-| --- | --- |
-| `/help` | 查看交互命令 |
-| `/status` | 查看当前模型、记忆和上下文状态 |
-| `/model` | 查看可用模型 |
-| `/model <name>` | 切换模型 |
-| `/skills` | 列出本地 skills |
-| `/file <路径>` | 加载本地文件作为上下文 |
-| `/url <地址>` | 加载内网页面作为上下文 |
-| `/run <命令>` | 执行本地命令；高危命令需确认 |
-| `/memory` | 查看当前记忆数量 |
-| `/clear` | 清空本地会话记忆 |
-| `/quit` | 退出 |
-
-示例：
-
-```text
-> /file report.docx
-> 总结这份报告的结论和风险
-> /url http://intranet/notice
-> 提取这页公告里的时间节点
-```
-
-## 5. 上下文记忆
-
-程序默认启用本地记忆，保存最近的对话和加载过的文件/网页上下文。
-
-默认路径：
-
-```text
-sessions\default.json
-```
-
-查看记忆：
-
-```bat
-agent.exe memory show
-```
-
-清空记忆：
-
-```bat
-agent.exe memory clear
-```
-
-聊天中也可以用：
-
-```text
-> /memory
-> /clear
-```
-
-安全提醒：
-
-- 记忆文件可能包含文档摘要、网页内容和对话内容。
-- 如果处理敏感材料，请在会话结束后执行 `/clear`。
-- 不要把 `sessions\` 目录发给无关人员。
-
-## 6. Skills 办公场景
-
-skills 位于：
-
-```text
-skills\
-```
-
-当前内置办公 skills：
-
-| Skill | 场景 |
-| --- | --- |
-| `general` | 通用离线办公助手 |
-| `email` | 邮件起草、回复、润色、催办 |
-| `meeting` | 会议通知、会议纪要、议程、行动项 |
-| `report` | 周报、月报、项目进展、风险汇报 |
-| `spreadsheet` | 表格字段设计、数据检查、CSV/XLSX 整理 |
-| `web-summary` | 内网页面、制度、公告、知识库总结 |
-| `translator` | 中英文办公翻译和双语润色 |
-
-查看 skills：
-
-```bat
-agent.exe skills
-```
-
-显式使用某个 skill：
-
-```text
-> @skill:email 帮我写一封催供应商反馈报价的邮件
-> @skill:meeting 根据刚才的讨论整理会议纪要
-```
-
-v1/v0.2 只兼容 Markdown 指令包，不执行 MCP、Node、Python 插件。
-
-## 7. 文档处理和撰写
-
-支持读取：
-
-```text
-txt, md, csv, json, log, docx, xlsx
-```
-
-读取文档：
-
-```bat
-agent.exe doc read report.docx
-agent.exe doc read table.xlsx
-```
-
-围绕文档问答：
-
-```bat
-agent.exe doc ask report.docx "总结这份文档的主要内容"
-agent.exe doc ask table.xlsx "找出异常项和缺失值"
-```
-
-改写文档，只写新文件，不覆盖原文件：
-
-```bat
-agent.exe doc rewrite report.docx --out report.rewrite.docx --instruction "改写得更正式，保留原意"
-```
-
-生成文档：
-
-```bat
-agent.exe doc create --format md --out notice.md --prompt "写一份部门会议通知"
-agent.exe doc create --format docx --out notice.docx --prompt "写一份正式会议通知"
-agent.exe doc create --format xlsx --out table.xlsx --prompt "生成三列表格：姓名、部门、备注"
-```
-
-按办公模板起草：
-
-```bat
-agent.exe doc draft --type meeting --out meeting.md --topic "下周项目例会"
-agent.exe doc draft --type email --out mail.md --topic "催供应商反馈报价" --tone "礼貌但明确"
-agent.exe doc draft --type report --out weekly.docx --topic "本周项目进展"
-agent.exe doc draft --type proposal --out plan.md --topic "内网 Agent 试点方案"
-```
-
-可用模板类型：
-
-```text
-meeting, email, notice, report, summary, proposal
-```
-
-说明：
-
-- `docx/xlsx` 以基础内容正确和 Office 可打开为目标。
-- 不承诺保留复杂版式、图片、宏、批注、公式和扫描件。
-- 默认拒绝覆盖已有文件，避免误改办公资料。
-
-## 8. 网页读取
-
-读取内网页面：
-
-```bat
-agent.exe web read http://intranet/
-agent.exe web ask http://intranet/ "这页主要讲什么"
-agent.exe web save http://intranet/ --out intranet.md
-```
-
-聊天中加载：
-
-```text
-> /url http://intranet/notice
-> 总结刚才加载的公告
-```
-
-当前网页读取能力：
-
-- 提取标题和 meta description。
-- 尽量优先提取 `main` 或 `article` 正文。
-- 自动忽略常见 `nav/footer/aside/noscript` 噪声。
-- 表格会转成更容易阅读的文本行。
-- 链接会解析为完整 URL。
-
-限制：
-
-- 不执行 JavaScript。
-- 不渲染浏览器页面。
-- 需要登录态的页面要配置 Cookie/Header。
-- 如果页面正文完全由脚本动态加载，建议找静态接口或手动导出文本。
-
-## 9. 内网登录页面配置
-
-示例：
-
-```json
-"auth_profiles": {
-  "portal": {
-    "match": "portal.internal",
-    "headers": {
-      "Cookie": "SESSION=替换成你的 Cookie"
-    },
-    "cookie": "",
-    "basic_username": "",
-    "basic_password": ""
-  }
-}
-```
-
-也可以用命令保存：
-
-```bat
-agent.exe auth set portal --match portal.internal --header "Cookie: SESSION=替换成你的 Cookie"
-```
-
-注意：
-
-- 不要把包含真实 Cookie、Token 的 `config\agent.json` 发给别人。
-- 项目默认 `.gitignore` 已排除 `config/agent.json`。
-
-## 10. 本地命令执行
-
-命令执行默认开启。普通命令直接执行，高危命令需要人工确认。
-
-默认高危确认前缀包括：
-
-```text
-del, erase, format, reg, net, netsh, powershell, wmic, shutdown, sc, takeown, icacls, diskpart, cipher
-```
-
-示例配置：
-
-```json
-"command": {
-  "enabled": true,
-  "confirm_prefixes": ["del", "reg", "powershell", "shutdown"],
-  "blocked_prefixes": [],
-  "always_confirm": false,
-  "audit_log": "logs/commands.log",
-  "max_output_bytes": 65536,
-  "max_tool_rounds": 8
-}
-```
-
-模型请求命令后，CLI 会把命令输出、非零退出、拒绝或取消结果回传给模型，再由模型决定继续调用工具或给出最终答复。达到 `max_tool_rounds` 后不再执行新命令，并要求模型总结已有结果，避免无限循环。
-
-执行命令：
-
-```text
-> /run dir
-> /run findstr /s /i "error" *.log
-```
-
-如果命中高危前缀：
-
-```text
-High-risk command, confirm run? del temp.txt [y/N]:
-```
-
-建议：
-
-- 不熟悉的命令不要确认。
-- 可以把公司明确禁止的命令加入 `blocked_prefixes`。
-- 复合命令中的每一段都会检查，例如 `echo ready && del temp.txt` 仍会触发高危确认。
-- 命令审计日志默认写入 `logs\commands.log`。
-
-## 11. 邮件和内网分发建议
-
-如果 EXE 已可进入内网，建议采用：
-
-1. IT 审查 `agent-source-vendor.zip` 或 GitHub 仓库源码。
-2. IT 放行 `agent-win7-x64.zip`。
-3. 通过内网共享盘、软件分发系统或邮件发送正式包。
-
-不建议：
-
-- 改后缀伪装 EXE。
-- 使用加密压缩包绕过安全策略。
-- 把真实 API Key 或 Cookie 一起发邮件。
-
-## 12. 常见问题
-
-### 无法连接模型接口
-
-检查：
-
-- `base_url` 是否正确，是否包含 `/v1/chat/completions`。
-- 办公电脑是否能访问该内网地址。
-- API 是否需要 `api_key` 或额外 Header。
-- 当前 `/model` 是否切到了错误 profile。
-
-### 返回 401 或 403
-
-检查：
-
-- `api_key` 是否正确。
-- Header 名称和值是否正确。
-- 内网页面是否需要 Cookie 或 Basic Auth。
-
-### 中文乱码
-
-EXE 版内部使用 UTF-8。如果控制台仍然乱码，可以先执行：
-
-```bat
-chcp 65001
-agent.exe chat
-```
-
-### 网页读取不到正文
-
-可能原因：
-
-- 页面由 JavaScript 动态加载。
-- 没有登录态 Cookie。
-- 页面禁止非浏览器客户端访问。
-
-建议：
-
-- 配置 Cookie/Header。
-- 使用静态接口或导出页面。
-- 手动保存为文本后用 `/file` 加载。
-
-### 不想保留记忆
-
-临时清空：
-
-```text
-> /clear
-```
-
-永久关闭：
+配置：
 
 ```json
 "memory": {
-  "enabled": false
+  "max_turns": 8,
+  "max_chars": 24000,
+  "max_message_chars": 16000,
+  "max_tool_result_chars": 8000,
+  "prune_tool_results": true
 }
 ```
 
-## 13. 升级和回退
+如果模型上下文较小，把 `max_chars` 调低，例如 8K 模型可用 6000～12000。
 
-升级：
+## 5. 工具
 
-1. 备份旧目录中的 `config\agent.json`、`skills\` 和需要保留的 `sessions\`。
-2. 解压新版本。
-3. 复制旧配置和自定义 skills。
-4. 运行：
+| 工具 | 用途 |
+|---|---|
+| `read_file` | 带行号读取文本；支持 offset/limit；拒绝二进制 |
+| `write_file` | 新建、覆盖、追加；覆盖前需要先读；自动备份 |
+| `edit_file` | 精确替换；默认要求 old_string 唯一 |
+| `list_dir` | 列目录；跳过 `.git`、`node_modules`、`.agent`、`.w7a` |
+| `glob` | 按模式找文件，支持 `**` |
+| `grep` | 正则或字面量搜索文本 |
+| `run_command` | 执行本机命令，默认 PowerShell 2.0 |
+| `read_skill` | 按需加载技能全文 |
 
-```bat
-agent.exe version
-agent.exe chat
+文件工具优先于 shell。system prompt 会明确要求模型不要用
+`echo > file`、`Set-Content`、`Out-File` 或重定向写文件。
+
+## 6. 权限确认
+
+统一确认格式：
+
+```text
+[permission] run_command
+  tool   : run_command
+  shell  : PowerShell 2.0
+  cwd    : C:\work
+  risk   : high-risk cmdlet "remove-item"
+  command:
+    Remove-Item -Recurse -Force .\dist
+  choices: [y] once  [a] always allow "remove-item" this session  [N] no
+>
 ```
 
-回退：
+- `y`：本次允许。
+- `a`：当前会话内允许同一范围。命令按高风险 cmdlet/前缀区分，文件按目录区分。
+- 直接回车或 `n`：拒绝。
 
-1. 保留旧版本目录。
-2. 如果新版本异常，直接切回旧目录运行。
-3. 不需要卸载系统组件。
+确认提示中的 `[a]` 会显示人类可读的范围，例如
+`always allow "remove-item"` 或 `always allow write in "D:\work"`，不会显示内部的
+`prefix:remove-item` key。
 
-## 14. 首次试用检查清单
+文件操作示例：
 
-1. 已复制 `config\agent.example.json` 为 `config\agent.json`。
-2. 已填写 `base_url` 和 `model`。
-3. 如需鉴权，已填写 `api_key` 或 Header。
-4. `agent.exe chat` 能启动。
-5. 输入简单问题能收到模型回复。
-6. `/model` 能看到模型列表。
-7. `/file notes.md` 能加载本地文本。
-8. `/url http://intranet/` 能读取内网页面。
-9. `/run dir` 能执行普通命令。
-10. 高危命令会要求确认。
+```text
+[permission] write file
+  tool   : write_file
+  path   : D:\work\report.txt
+  risk   : path is outside the workspace
+  backup : yes
+  choices: [y] once  [a] always allow write in "d:\work" this session  [N] no
+```
+
+## 7. 文件备份与撤销
+
+覆盖或编辑已有文件前，会在 workspace 下创建快照：
+
+```text
+.w7a\backups\
+```
+
+当前会话中可以用 `/undo` 恢复最近一次快照。快照数量由 `tools.backup_limit`
+控制，文件过大时可能跳过备份。
+
+## 8. Skills
+
+Skills 是任务说明和参考资料，目录结构：
+
+```text
+skills\
+  my-skill\
+    SKILL.md
+    references\
+    scripts\
+```
+
+`SKILL.md` 开头：
+
+```yaml
+---
+name: my-skill
+description: 这个技能做什么、什么时候使用。
+always: false
+---
+```
+
+工作方式：
+
+1. system prompt 只注入技能的名称和描述；
+2. 模型判断任务匹配后调用 `read_skill`；
+3. 工具返回完整 `SKILL.md`、base directory 和资源文件列表；
+4. 模型需要时再用 `read_file` 读取 `references\`；
+5. 已加载且仍在历史中的技能不会重复注入全文。
+
+`always: true` 的技能正文会每轮内联，只用于短小的关键规则。内置：
+
+- `w7a-tool-call`：精确的工具调用协议和禁止格式；
+- `win7-compat`：Win7、路径、编码、权限规则；
+- `powershell-2`：PowerShell 2.0 语法和兼容性；
+- `file-tools`：文件工具使用规则；
+- `windows-admin`：高危管理命令注意事项；
+- `skill-authoring`：如何编写技能。
+
+修改技能后执行 `/skills reload`，或重启 agent。
+
+## 9. Shell 与 PowerShell 2.0
+
+默认 shell：
+
+```text
+powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand <UTF-16LE base64>
+```
+
+使用 `-EncodedCommand` 可以避开 CMD 的多层引号问题。默认不加
+`-ExecutionPolicy Bypass`；如确实需要执行 `.ps1`，在配置中开启
+`command.execution_policy_bypass`。
+
+切换为 CMD：
+
+```json
+"command": {
+  "shell": "cmd"
+}
+```
+
+PowerShell 版本检测：
+
+```json
+"command": {
+  "powershell_version": "auto"
+}
+```
+
+- `auto`：启动时检测实际 PowerShell 版本；在 Windows 10 上会提示模型可以使用较新的语法，
+  但仍把 Win7/PowerShell 2.0 作为目标兼容基线。
+- `2.0`：强制按 Windows 7 PowerShell 2.0 处理。
+- `5.1`：强制按 PowerShell 5.1 处理。
+
+如果只是测试文件工具、读取、搜索等能力，当前机器是 Windows 10 不影响结果；但 shell 测试
+不能直接代表 Windows 7。Windows 10 的 `powershell.exe` 是 5.1，可能出现 `#< CLIXML`
+进度/错误流，这通常不影响命令结果。
+
+Windows 7 自带 PowerShell 2.0，以下内容不要假设可用：
+
+- `Invoke-WebRequest`、`Invoke-RestMethod`
+- `ConvertFrom-Json`、`ConvertTo-Json`
+- `Get-ChildItem -File`、`-Directory`、`-Depth`
+- `Expand-Archive`、`Compress-Archive`
+- `Get-FileHash`、`Unblock-File`
+- `&&`、`||`、`??`、`?:`
+- `$PSScriptRoot`、`$PSCommandPath`
+- `[pscustomobject]`
+
+详细对照见 `skills\win7-compat\references\powershell-2.md`。
+
+## 10. 控制台与中文编码
+
+### 控制台代码页
+
+`w7a` 不修改控制台的输入或输出代码页。
+
+- 中文输入保持系统控制台原有的输入法和代码页。
+- 不要在启动前或运行期间手动 `chcp 65001`；它会修改输入代码页，可能导致中文输入法失效。
+- `w7a` 输出 UTF-8。如果控制台没有使用 UTF-8 输出代码页，中文输出可能显示为乱码。
+  这是控制台的限制，不是 `w7a` 的配置项。
+
+### 文本编码
+
+- `read_file` 识别：UTF-8 BOM、UTF-16 BOM、严格 UTF-8、ANSI/GBK。
+- 已有文件在 `write_file`/`edit_file` 时优先保持原编码。
+- 新文件默认 UTF-8；如果 Win7 记事本必须直接打开中文，可配置：
+
+```json
+"tools": {
+  "new_file_encoding": "utf-8-bom"
+}
+```
+
+或：
+
+```json
+"tools": {
+  "new_file_encoding": "gbk"
+}
+```
+
+- `run_command` 输出按 UTF-8 → OEM 代码页 → ANSI 代码页 的顺序解码。
+
+## 11. 命令风险
+
+以下情况会要求确认：
+
+- PowerShell 高危 cmdlet：`Remove-Item`、`Move-Item`、`Rename-Item`、
+  `Set-Content`、`Add-Content`、`Out-File`、`New-Item`、`Invoke-Expression`、
+  `Start-Process`、`Stop-Process`、`Add-Type`、`Set-ExecutionPolicy` 等；
+- 外部管理命令：`reg`、`net`、`netsh`、`wmic`、`sc`、`takeown`、`icacls`、
+  `diskpart`、`cipher`、`bcdedit`、`shutdown`、`powercfg`、`schtasks`、
+  `vssadmin` 等；
+- 嵌套 `cmd` / `powershell`、`-EncodedCommand`、`FromBase64String`、
+  `ScriptBlock`、`[System.*]::` 等混淆用法；
+- PowerShell 文件重定向（`>`、`>>`）。
+
+`blocked_prefixes` 中的命令直接拒绝，不弹确认。
+
+风险分析是尽力而为，不是安全沙箱。不要把 agent 运行在不受信任的输入上。
+
+## 12. 常见问题
+
+### 中文乱码
+
+- 确认控制台字体支持中文。
+- 用 `read_file` 查看文件编码；必要时传 `encoding: "gbk"`。
+- 新文件需要记事本直接打开时，设置 `new_file_encoding` 为 `utf-8-bom` 或 `gbk`。
+
+### 命令卡住
+
+- 减少超时时间：`run_command` 的 `timeout_seconds`。
+- 避免交互式命令；使用 `-NonInteractive` 兼容的参数。
+- PowerShell 2.0 不支持的命令会报错；查看 `win7-compat` / `powershell-2` 技能。
+
+### 模型输出 DSML / `<|tool_call>` 等原生格式
+
+这是模型自己的原生工具调用格式，不是 Harness 的 `<tool_call>` 协议。
+
+v0.6 会检测这类情况：
+
+- 不会把原始 DSML 当成最终回答直接结束；
+- 会打印 `[protocol] unsupported tool-call format...`；
+- 会追加一条 `<tool_error>` 要求模型改用：
+
+```text
+<tool_call>
+{"name":"tool_name","arguments":{...}}
+</tool_call>
+```
+
+v0.5.1 起只接受精确的小写 `<tool_call>` / `</tool_call>`，不再接受
+Markdown 代码围栏形式的工具调用。围栏、大写标签、DSML 都会被当作协议问题并请求重试。
+
+如果模型持续使用不兼容格式，会达到工具轮次上限后停止。此时可以：
+- 换一个更遵循 system prompt 的模型；
+- 或使用 `w7a-tool-call` 技能强化协议约束；
+- 或在模型侧开启标准 OpenAI function calling。
+
+### 模型不使用文件工具
+
+- 检查 system prompt 是否包含工具列表。
+- 明确要求“使用 write_file 创建文件，不要用 echo”。
+- 查看 `w7a skills show file-tools` 是否可读。
+
+### 模型反复加载同一个 skill
+
+- 正常情况下历史中已有 `<skill_content>` 时 `read_skill` 会返回短提示。
+- 如果历史被记忆裁剪掉，重新加载是允许的。
+
+### 权限被拒绝
+
+- workspace 外的操作需要确认；`w7a run` 需要 `--yes`。
+- 保护路径（如 `C:\Windows\System32\config`）会直接拒绝。
+- 确认 `tools.workspace` 是否符合预期。
+
+## 13. 安全建议
+
+- 模型回复不再逐 token 流式输出；完整响应返回后一次显示。
+- 只在可信的内网模型端点使用。
+- 不要把 API key、密码写进技能文件。
+- 高危操作前阅读确认信息，确认路径和命令。
+- 定期检查 `logs\commands.log`。
+- 不要把 agent 用于绕过企业安全策略。

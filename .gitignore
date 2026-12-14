@@ -1,6 +1,9 @@
 dist/
 logs/
 sessions/
+.w7a/
+.agent/
+config/w7a.json
 config/agent.json
 .DS_Store
 ._*

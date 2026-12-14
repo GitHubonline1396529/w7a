@@ -1,0 +1,140 @@
+package conversation
+
+import (
+	"strings"
+
+	"w7a/internal/config"
+	"w7a/internal/openai"
+)
+
+type Conversation struct {
+	Messages []openai.Message
+}
+
+func (c *Conversation) Add(messages ...openai.Message) {
+	c.Messages = append(c.Messages, messages...)
+}
+
+func (c *Conversation) Reset() {
+	c.Messages = nil
+}
+
+func (c *Conversation) Len() int {
+	return len(c.Messages)
+}
+
+func (c *Conversation) Chars() int {
+	total := 0
+	for _, message := range c.Messages {
+		total += len([]rune(message.Content))
+	}
+	return total
+}
+
+func (c *Conversation) Turns() int {
+	count := 0
+	for _, message := range c.Messages {
+		if message.Role == "user" && !IsToolResult(message.Content) {
+			count++
+		}
+	}
+	return count
+}
+
+func (c *Conversation) Contains(substring string) bool {
+	for _, message := range c.Messages {
+		if strings.Contains(message.Content, substring) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Conversation) Trim(cfg config.MemoryConfig) {
+	if len(c.Messages) == 0 {
+		return
+	}
+	starts := turnStarts(c.Messages)
+	if len(starts) == 0 {
+		c.Messages = nil
+		return
+	}
+	keepStart := starts[0]
+	if cfg.MaxTurns > 0 && len(starts) > cfg.MaxTurns {
+		keepStart = starts[len(starts)-cfg.MaxTurns]
+	}
+	c.Messages = append([]openai.Message{}, c.Messages[keepStart:]...)
+
+	if cfg.MaxToolResultChars > 0 {
+		for i := range c.Messages {
+			message := &c.Messages[i]
+			if !IsToolResult(message.Content) {
+				continue
+			}
+			if len([]rune(message.Content)) > cfg.MaxToolResultChars {
+				message.Content = truncateRunes(message.Content, cfg.MaxToolResultChars, "\n... [tool result truncated]")
+			}
+		}
+	}
+
+	if cfg.MaxMessageChars > 0 {
+		latest := latestTurnStart(c.Messages)
+		for i := range c.Messages {
+			if i >= latest {
+				break
+			}
+			message := &c.Messages[i]
+			if IsToolResult(message.Content) {
+				continue
+			}
+			if len([]rune(message.Content)) > cfg.MaxMessageChars {
+				message.Content = truncateRunes(message.Content, cfg.MaxMessageChars, "\n... [message truncated]")
+			}
+		}
+	}
+
+	if cfg.MaxChars > 0 {
+		for c.Chars() > cfg.MaxChars {
+			starts = turnStarts(c.Messages)
+			if len(starts) <= 1 {
+				break
+			}
+			c.Messages = append([]openai.Message{}, c.Messages[starts[1]:]...)
+		}
+	}
+
+	for len(c.Messages) > 0 && !(c.Messages[0].Role == "user" && !IsToolResult(c.Messages[0].Content)) {
+		c.Messages = c.Messages[1:]
+	}
+}
+
+func IsToolResult(content string) bool {
+	content = strings.TrimSpace(content)
+	return strings.HasPrefix(content, "<tool_result") || strings.HasPrefix(content, "<tool_error")
+}
+
+func turnStarts(messages []openai.Message) []int {
+	var starts []int
+	for i, message := range messages {
+		if message.Role == "user" && !IsToolResult(message.Content) {
+			starts = append(starts, i)
+		}
+	}
+	return starts
+}
+
+func latestTurnStart(messages []openai.Message) int {
+	starts := turnStarts(messages)
+	if len(starts) == 0 {
+		return len(messages)
+	}
+	return starts[len(starts)-1]
+}
+
+func truncateRunes(value string, max int, suffix string) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max]) + suffix
+}

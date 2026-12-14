@@ -1,0 +1,289 @@
+﻿w7a - AI Agent for Windows 7
+中文操作手册（v0.6.2）
+
+================================================================
+1. 安装
+================================================================
+
+1. 将整个 w7a 文件夹解压到普通用户可写目录。
+2. 复制 config\w7a.example.json 为 config\w7a.json。
+3. 编辑 config\w7a.json，至少修改：
+
+   base_url   内网 OpenAI 兼容的 /v1/chat/completions 地址
+   model      模型名称
+   api_key    如果网关需要
+
+4. 64 位 Windows 运行 w7a64.exe，32 位 Windows 运行 w7a32.exe。
+
+   w7a64.exe chat
+
+================================================================
+2. 主命令
+================================================================
+
+   w7a64.exe chat
+   w7a64.exe run "读取当前目录并总结"
+   w7a64.exe run --yes "在当前目录创建 notes.txt"
+   w7a64.exe tools
+   w7a64.exe skills
+   w7a64.exe skills show win7-compat
+   w7a64.exe model list
+   w7a64.exe model use fast
+   w7a64.exe version
+
+聊天内命令：
+
+   /status        显示模型、workspace、工具、历史、输出模式
+   /clear         清空当前进程内历史
+   /skills        列出技能
+   /skills reload 重新扫描 skills 目录
+   /skill <name>  查看技能全文
+   /model         列出模型配置
+   /model <name>  切换模型
+   /mode          查看输出模式
+   /mode prompt   纯文本提示模式
+   /mode markdown Markdown 模式
+   /undo          恢复当前会话最近一次文件备份
+   /quit          退出
+
+================================================================
+3. 工具
+================================================================
+
+read_file    带行号读取文本，支持 offset/limit
+write_file   新建、覆盖、追加，覆盖前需先读，自动备份
+edit_file    精确替换，默认要求 old_string 唯一
+list_dir     列目录，跳过 .git、node_modules、.agent、.w7a
+glob         按模式找文件，支持 **
+grep         正则或字面量搜索文本
+run_command  执行本机命令，默认 PowerShell
+read_skill   按需加载技能全文
+
+文件工具优先于 shell。不要用 echo > file、Set-Content、Out-File
+或重定向写文件。
+
+================================================================
+4. 权限确认
+================================================================
+
+workspace 内读写通常自动允许。
+workspace 外每次操作需要确认。
+覆盖已有文件前需要先 read_file。
+高危命令、嵌套 shell、编码命令、PowerShell 重定向需要确认。
+
+确认格式：
+
+   [permission] run_command
+     tool   : run_command
+     shell  : PowerShell 2.0
+     cwd    : C:\work
+     risk   : high-risk cmdlet "remove-item"
+     command:
+       Remove-Item -Recurse -Force .\dist
+     choices: [y] once  [a] always allow "remove-item" this session  [N] no
+
+y = 本次允许
+a = 当前会话内允许同一范围
+直接回车或 n = 拒绝
+
+================================================================
+5. 备份与撤销
+================================================================
+
+覆盖或编辑已有文件前，快照保存到：
+
+   .w7a\backups\
+
+当前会话中可用 /undo 恢复最近一次快照。
+
+================================================================
+6. 技能
+================================================================
+
+技能目录结构：
+
+   skills\
+     my-skill\
+       SKILL.md
+       references\
+       scripts\
+
+SKILL.md 开头：
+
+   ---
+   name: my-skill
+   description: 这个技能做什么、什么时候使用。
+   always: false
+   ---
+
+system prompt 只注入名称和描述。模型需要时调用 read_skill 加载全文。
+always: true 的技能正文每轮内联，只用于短小的关键规则。
+
+内置技能：
+
+   w7a-tool-call [always]  工具调用协议
+   win7-compat   [always]  Win7 平台、编码、路径、权限
+   powershell-2  [always]  PowerShell 2.0 语法
+   file-tools              文件工具使用规则
+   windows-admin           高危管理命令
+   skill-authoring         如何编写技能
+
+修改技能后执行 /skills reload 或重启。
+
+================================================================
+7. 输出格式
+================================================================
+
+控制台默认使用 prompt 模式：提示模型用纯文本，不做 Markdown 转换。
+如果你明确要求模型输出 Markdown，控制台会原样显示，可以直接复制。
+
+   config\w7a.json:
+
+   "output": {
+     "mode": "prompt"
+   }
+
+也可以在聊天中切换：
+
+   /mode prompt
+   /mode markdown
+
+================================================================
+8. 记忆
+================================================================
+
+默认不加载任何历史会话。每次启动都是全新会话，进程退出后历史消失。
+
+单次会话内按完整用户轮次和字符预算裁剪：
+
+   "memory": {
+     "max_turns": 8,
+     "max_chars": 24000,
+     "max_message_chars": 16000,
+     "max_tool_result_chars": 8000,
+     "prune_tool_results": true
+   }
+
+上下文较小的模型可把 max_chars 调低。
+
+================================================================
+9. 控制台与中文编码
+================================================================
+
+控制台代码页：
+
+w7a 不修改控制台的输入或输出代码页。
+
+中文输入保持系统控制台原有的输入法和代码页。
+不要在启动前或运行期间手动 chcp 65001；它会修改输入代码页，可能导致中文输入法
+失效。
+w7a 输出 UTF-8。如果控制台没有使用 UTF-8 输出代码页，中文输出可能显示为乱码。
+这是控制台的限制，不是 w7a 的配置项。
+
+文本编码：
+
+read_file 识别 UTF-8 BOM、UTF-16 BOM、UTF-8、ANSI/GBK。
+已有文件写入时尽量保持原编码。
+新文件默认 UTF-8；需要 Win7 记事本直接打开时，可设置：
+
+   "tools": {
+     "new_file_encoding": "utf-8-bom"
+   }
+
+或：
+
+   "tools": {
+     "new_file_encoding": "gbk"
+   }
+
+命令输出按 UTF-8、OEM、ANSI 顺序解码。
+
+================================================================
+10. PowerShell 2.0
+================================================================
+
+默认命令：
+
+   powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ...
+
+使用 -EncodedCommand 避免 CMD 多层引号问题。
+默认不加 -ExecutionPolicy Bypass。
+
+Windows 7 自带 PowerShell 2.0，不要假设以下可用：
+
+   Invoke-WebRequest
+   Invoke-RestMethod
+   ConvertFrom-Json
+   ConvertTo-Json
+   Get-ChildItem -File / -Directory / -Depth
+   Expand-Archive
+   Compress-Archive
+   Get-FileHash
+   Unblock-File
+   &&  ||
+   ??  ?:
+   $PSScriptRoot
+   $PSCommandPath
+   [pscustomobject]
+
+详细对照见 skills\win7-compat\references\powershell-2.md。
+
+可在 config\w7a.json 中切换 CMD：
+
+   "command": {
+     "shell": "cmd"
+   }
+
+或自动检测 PowerShell 版本：
+
+   "command": {
+     "powershell_version": "auto"
+   }
+
+================================================================
+11. 便携使用
+================================================================
+
+w7a32.exe 和 w7a64.exe 共用同一套：
+
+   config\
+   skills\
+   logs\
+   docs\
+
+默认从可执行文件所在目录读取配置和技能。
+文件工具默认操作当前工作目录。
+
+也可以设置 W7A_HOME 指定配置/技能/日志目录：
+
+   set W7A_HOME=D:\w7a-data
+   w7a64.exe chat
+
+================================================================
+12. 常见问题
+================================================================
+
+中文乱码：
+  确认控制台字体支持中文；用 read_file 查看文件编码；
+  新文件需要记事本直接打开时设置 utf-8-bom 或 gbk。
+
+命令卡住：
+  减少 timeout_seconds；避免交互式命令。
+
+模型输出 DSML 或原生工具格式：
+  w7a 会检测并请求模型改用精确的 <tool_call> 格式。
+  可查看 skills\w7a-tool-call\SKILL.md。
+
+权限被拒绝：
+  workspace 外操作需要确认；w7a run 需要 --yes；
+  保护路径会直接拒绝。
+
+================================================================
+13. 安全建议
+================================================================
+
+只在可信的内网模型端点使用。
+不要把 API key、密码写进技能文件。
+高危操作前阅读确认信息，确认路径和命令。
+定期检查 logs\commands.log。
+不要用 agent 绕过企业安全策略。

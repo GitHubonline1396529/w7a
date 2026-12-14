@@ -1,80 +1,52 @@
-# Win7 Agent
+# w7a - AI Agent for Windows 7
 
-This repository builds two Windows 7 x64 deliverables:
+English | [中文](docs/README_cn.md)
 
-- Full EXE edition: Go 1.20 source for a Windows 7 x64 `agent.exe`.
-- VS Code extension edition: offline `.vsix` for Windows 7 VS Code 1.70.x, bundled with `agent.exe` for full document support.
+Congratulations on finding this project.
 
-中文用户请先阅读：[中文操作手册](docs/user-manual-zh.md)。
+Maybe, like me, you only have a Windows 7 machine, but the work you need to get done is far beyond what a human can reasonably handle, so you have to use an AI agent tool. You search the web, find a handful of similar projects that look entirely AI-generated yet somehow still run, and have no idea which one to use. Or, like me, you have no life of your own because of it.
 
-## Full EXE Edition
+That was an exaggeration — just a joke. Let's talk about this project seriously.
 
-Build on a machine with Go 1.20:
+![ScreenShot](./images/screenshot.png)
 
-```bat
-scripts\build-win7-exe.cmd
-```
+## About this project
 
-The EXE edition supports:
+This project is no different from all those products you have seen other developers vibe-code with coding agents. The only difference is that the author actually uses it, so if something goes wrong, I will know immediately.
 
-- OpenAI-compatible `POST /v1/chat/completions`
-- Optional streaming
-- local `SKILL.md` loading
-- `txt/md/csv/json/log/docx/xlsx` reading
-- `txt/md/csv/docx/xlsx` creation as new files
-- static intranet web page reading with cleaner article/table extraction
-- model profile switching
-- persistent local conversation/context memory
-- command execution enabled by default, with high-risk prefixes requiring confirmation
-- multi-step command tool calls that feed results back to the model, with a configurable round limit
+This is a minimal AI agent tool built for backward compatibility with Windows 7, developed and compiled with Go 1.20. (That is also the last Go version that supports Windows 7; it no longer receives security updates, so please be careful.) It is a second-round development based on the similar project [win7-agent](https://github.com/Be-Young/win7-agent) by [Be-Young](https://github.com/Be-Young).
 
-The full EXE edition (sometimes called the single-file edition because it is distributed as one `agent.exe`) is actively maintained. Contributions for either edition are welcome; open pull requests against `main`.
+Unlike the original project, this is not meant to provide a polished AI agent workflow for Windows 7 users. It is aimed at work scenarios that are simply impossible without an AI agent[^1]. Being usable matters far more than being polished.
 
-## Configuration
+For that reason, while designing this project the author followed the principles of cutting whatever can be cut and maximizing compatibility, removed as many unnecessary parts as possible, and provided as many compatibility-focused tools as possible. For example:
 
-Copy `config\agent.example.json` to `config\agent.json`, then edit:
+- Only 8 tools are considered essential: `read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, and `read_skill`. `web_search` may be added later.
+- The built-in skills are designed around one goal: removing compatibility pain on Windows 7.
+- Plain text is treated as a first-class citizen. The prompt asks the AI agent not to emit Markdown, so you get the best possible reading experience without introducing a renderer that could create compatibility risk.
 
-- `base_url`
-- `model`
-- `api_key` if required
-- optional `headers` or `auth_profiles` for intranet pages
-- optional `models` profiles for `/model <name>` switching
+Everything is aimed at solving a specific problem with as little code logic as possible and the best practical result.
 
-Do not rename, encrypt, or disguise EXE files to bypass email controls. Use IT review, signing, or internal software distribution.
+The rest is left for users to explore.
 
-## VS Code Extension Edition
+## Documentation
 
-Windows 7 can only run the legacy VS Code 1.70.x line. The extension is therefore plain CommonJS JavaScript with no npm runtime dependencies and `engines.vscode` set to `^1.70.0`.
+Everything about this project lives under `docs`:
 
-Package the VSIX after the EXE has been built:
+- [Quickstart](docs/quickstart.md): install, configure, common commands.
+- [Chinese user manual](docs/user-manual-zh.md): full usage guide.
+- [Chinese plain-text manual](docs/MANUAL-zh.txt): opens directly in Win7 Notepad.
+- [Tools](docs/tools.md): arguments and behavior of the eight tools.
+- [Skills](docs/skills.md): SKILL.md, always-on skills, on-demand loading.
+- [Security](docs/security.md): confirmations, risk analysis, backups, undo.
+- [Architecture](docs/architecture.md): packages, tool protocol, memory, encoding.
+- [Build](docs/build.md): Go 1.20.14, 32/64-bit builds, portable layout.
+- [Changelog](docs/changelog.md): 0.4.x → 0.6.0.
+- [Historical design notes](docs/archive/rework-plan-v0.5.md): the v0.5 rework.
 
-```sh
-node scripts/package-vscode-extension.js
-```
+## Open Source and Licensing
 
-The output is:
+Because upstream [win7-agent](https://github.com/Be-Young/win7-agent) has not placed a LICENSE file at the root of its repository, this project currently has no license. It is in an Alpha internal-validation stage. The version number follows the old project and has reached v0.6.2; a reset and migration may follow.
 
-```text
-dist/win7-agent-vscode-0.4.4.vsix
-```
+Finally, I wish you good health. Goodbye.
 
-The VSIX includes:
-
-- VS Code Webview chat
-- continuous project work mode
-- model switching
-- bundled and workspace `SKILL.md` loading
-- persistent memory
-- workspace/project context, referenced files, text file and intranet URL context
-- project file create/write/replace/delete with rollback snapshots
-- command execution with high-risk confirmation
-- office document drafting
-- bundled `agent.exe` reuse for `docx/xlsx` read/write features
-
-## Contributing
-
-Contributions for both the EXE edition and the VS Code extension edition are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for compatibility requirements, AI-assisted PR guidelines, and pre-PR checks.
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+[^1]: I am absolutely not talking about the situation where your previous colleague installed 2345, the 2014 edition of the 360 suite, Lu Da Shi, Little Bird Wallpaper, and a whole zoo of driver managers and downloaders on the computer; half the registry is waterlogged and the system is on the verge of sinking; every work file your colleague handed over is on that machine's C: drive; and you are the only person in the company who knows how to use a computer properly.

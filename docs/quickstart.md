@@ -1,89 +1,188 @@
-# Win7 Agent Quickstart
+# w7a Quickstart
 
-This is the full EXE edition for Windows 7 x64.
+This is the v0.6.2 EXE/CLI edition for Windows 7 SP1 x86/x64.
 
 ## Install
 
-1. Unzip `agent-win7-x64.zip` to a normal user-writable directory.
-2. Copy `config\agent.example.json` to `config\agent.json`.
-3. Edit `config\agent.json`:
+1. Unzip the `w7a` folder to a user-writable directory.
+2. Copy `config\w7a.example.json` to `config\w7a.json`.
+3. Edit `config\w7a.json`:
    - `base_url`: internal OpenAI-compatible `/v1/chat/completions` endpoint
    - `model`: internal model name
-   - `api_key`: leave empty if your gateway does not require it
-4. Run:
+   - `api_key`: leave empty if the gateway does not require it
+4. Run `w7a64.exe` on 64-bit Windows, or `w7a32.exe` on 32-bit Windows:
 
 ```bat
-agent.exe chat
+w7a64.exe chat
 ```
 
-## Common Commands
+## Common commands
 
 ```bat
-agent.exe chat
-agent.exe skills
-agent.exe model list
-agent.exe model use fast
-agent.exe memory show
-agent.exe doc read report.docx
-agent.exe doc ask report.docx "总结这个文档"
-agent.exe doc rewrite report.docx --out report.rewrite.docx --instruction "改写得更正式"
-agent.exe doc draft --type meeting --out meeting.md --topic "下周项目例会"
-agent.exe doc create --format xlsx --out table.xlsx --prompt "生成三列表格：姓名、部门、备注"
-agent.exe web read http://intranet/
-agent.exe web ask http://intranet/ "这页讲了什么"
+w7a64.exe chat
+w7a64.exe run "读取 config\w7a.json 并总结配置"
+w7a64.exe run --yes "在当前目录创建 notes.txt"
+w7a64.exe tools
+w7a64.exe skills
+w7a64.exe skills show win7-compat
+w7a64.exe model list
+w7a64.exe model use fast
+w7a64.exe version
 ```
 
-## Command Execution
+## Tools
 
-Local command execution is enabled by default. Ordinary commands run directly; high-risk command prefixes ask for confirmation:
+| Tool | Use |
+|---|---|
+| `read_file` | Read text with line numbers; use offset/limit for large files |
+| `write_file` | Create, overwrite, or append; existing files are backed up |
+| `edit_file` | Replace exact text; must be unique unless `replace_all` is true |
+| `list_dir` | Inspect a directory |
+| `glob` | Find files by pattern, e.g. `**/*.go` |
+| `grep` | Search text files with regex or literal text |
+| `run_command` | Run a local command |
+| `read_skill` | Load a skill's full instructions on demand |
+
+The model writes files through `write_file` / `edit_file`; it is instructed not
+to use `echo > file`, `Set-Content`, or `Out-File`.
+
+## Permissions
+
+- Inside the workspace: read/write are normally automatic.
+- Outside the workspace: each operation asks for confirmation.
+- Overwriting an existing file requires a prior `read_file`.
+- High-risk commands, nested shells, encoded commands, and PowerShell file
+  redirection ask for confirmation.
+
+Confirmation format:
+
+```text
+[permission] run_command
+  tool   : run_command
+  shell  : PowerShell 2.0
+  cwd    : C:\work
+  risk   : high-risk cmdlet "remove-item"
+  command:
+    Remove-Item -Recurse -Force .\dist
+  choices: [y] once  [a] always allow "remove-item" this session  [N] no
+>
+```
+
+`w7a run` is non-interactive by default; use `--yes` only when you intend to
+allow confirmations automatically.
+
+## Backups and undo
+
+Overwrites and edits create a snapshot under `.w7a\backups\`. In the current
+session, `/undo` restores the most recent snapshot.
+
+## Memory
+
+History is in-memory only. Nothing is loaded from previous runs. The current
+session is trimmed by complete user turns and a character budget:
+
+```json
+"memory": {
+  "max_turns": 8,
+  "max_chars": 24000,
+  "max_message_chars": 16000,
+  "max_tool_result_chars": 8000,
+  "prune_tool_results": true
+}
+```
+
+Use `/status` to see the current turn/character usage, and `/clear` to start a
+new in-memory session.
+
+## Skills
+
+Skills live under `skills\`. The system prompt contains only names and
+descriptions. The model calls `read_skill` when a task matches; full content is
+not injected every turn.
+
+`always: true` skills are inlined, but only for short critical rules. Bundled:
+
+- `w7a-tool-call` (always)
+- `win7-compat` (always)
+- `powershell-2` (always)
+- `file-tools`
+- `windows-admin`
+- `skill-authoring`
+
+Use `w7a skills` to list and `w7a skills show <name>` to inspect.
+
+## Output format
+
+The console has no Markdown renderer. The default mode asks the model to answer
+in plain text, but the console does not rewrite the response:
+
+```json
+"output": {
+  "mode": "prompt"
+}
+```
+
+- `prompt` (default): system prompt asks for plain text; no Markdown parser.
+- `markdown`: no plain-text instruction, useful with an external renderer.
+
+If you explicitly ask the model for Markdown, it remains visible and copyable.
+Use `/mode prompt` or `/mode markdown` to switch for the current chat session.
+
+## Shell
+
+Default:
+
+```text
+powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand <base64>
+```
+
+The encoded command avoids CMD quoting problems. To use CMD instead:
 
 ```json
 "command": {
-  "enabled": true,
-  "confirm_prefixes": ["del", "reg", "powershell", "shutdown"],
-    "blocked_prefixes": [],
-    "always_confirm": false,
-    "max_tool_rounds": 8
+  "shell": "cmd"
 }
 ```
 
-Commands in `blocked_prefixes` are refused.
+PowerShell detection:
 
-When the model requests a command, the CLI sends stdout, errors, and cancellation results back to the model so it can continue the task. `max_tool_rounds` prevents an accidental infinite tool loop.
+```json
+"command": {
+  "powershell_version": "auto"
+}
+```
+
+`auto` detects the actual version. On Windows 10 it tells the model that newer
+syntax is available for testing, while the Win7/PowerShell 2.0 skills remain the
+target compatibility baseline. Set `2.0` to force Win7 behavior.
+
+Windows 7 ships PowerShell 2.0. Do not assume `Invoke-WebRequest`,
+`ConvertFrom-Json`, `Expand-Archive`, `Get-FileHash`, `&&`, or `||`.
+
+## Console code pages
+
+`w7a` does not change the console input or output code page.
+
+- Chinese input keeps whatever IME and code page the console already has.
+- Do not run `chcp 65001` before or during a session; it changes the input code
+  page and can break Chinese IME input.
+- `w7a` writes UTF-8. If the console is not using a UTF-8 output code page,
+  Chinese output may look garbled. That is a console limitation, not a `w7a`
+  setting.
+
+## Chinese encoding
+
+- `read_file` detects UTF-8 BOM, UTF-16 BOM, UTF-8, then ANSI/GBK.
+- Existing files keep their encoding when overwritten or edited.
+- New files default to UTF-8; set `tools.new_file_encoding` to `utf-8-bom` or
+  `gbk` when Win7 Notepad must open them directly.
+- Command output is decoded as UTF-8, then OEM code page, then ANSI code page.
 
 ## Limitations
 
-- Requires a Windows 7 x64 build of `agent.exe`.
-- Static web pages are supported. JavaScript-rendered pages are not rendered.
-- `docx` and `xlsx` support focuses on readable/generated content, not perfect Office layout preservation.
-
-## VS Code Extension Quickstart
-
-Use this when the Win7 office machine runs VS Code 1.70.x:
-
-1. Install `win7-agent-vscode-0.4.4.vsix` with `Extensions -> ... -> Install from VSIX...`.
-2. Open VS Code Settings JSON.
-3. Configure:
-
-```json
-{
-  "win7Agent.baseUrl": "http://你的内网地址/v1/chat/completions",
-  "win7Agent.model": "你的模型名称",
-  "win7Agent.apiKey": ""
-}
-```
-
-4. Run `Win7 Agent: Open Chat` from the command palette.
-
-The VSIX includes the same office skills and can reuse the bundled `agent.exe` for `docx/xlsx` document features.
-
-Useful VS Code chat references:
-
-```text
-@file:src/app.js       引用当前项目中的文件
-@skill:report          引用某个 skill
-```
-
-In chat, click `Project` to load the current workspace into context. Sending any task now starts continuous work by default, without a fixed turn limit. Press `Esc` twice to abort the current model request or command immediately. File edits made by the agent save rollback snapshots, and `Win7 Agent: Rollback Last File Change` restores the previous state.
-
-Sessions are isolated. Use `New`, `Sessions`, `Rename`, and `Delete` in the chat toolbar, or the matching command palette commands, to manage historical conversations. Opening or switching a session restores its visible chat history.
+- Requires Windows 7 SP1 x86 or x64.
+- PowerShell 2.0 syntax is limited; the `powershell-2` skill documents the gaps.
+- The risk analyzer is best-effort, not a security sandbox.
+- Go 1.20 is the last Windows 7-compatible Go release.
+- Responses are not streamed token by token; the full reply appears after the API call completes.
+- The VS Code extension edition is not part of v0.6.
