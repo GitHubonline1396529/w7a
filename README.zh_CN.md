@@ -16,7 +16,7 @@
 
 本项目和你先前看到的所有的这些开发者们用 coding agent 自己 vibe 出来的产物没有任何区别，唯一的不同之处在于本项目的作者本人真的在用。所以如果这里真的有什么问题的话我马上就能知道。
 
-本项目是一个向下兼容 Windows 7 操作系统的极小化的 AI agent 工具，基于 Go 1.20 开发编译构建。(这也是最后一个支持 Windows 7 的 Golang 版本，目前已经停止接受安全更新，关于这一点，请谨慎。) 本项目是基于 [Be-Young](https://github.com/Be-Young) 的类似项目 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发实现，其实全是 AI agent 自己改的，我保证除了这份 [README](README.md) 之外的文件我一个字都没写过。倒是顺手把 [MC5lan](https://github.com/MC5lan)/[WIN7Harness](https://github.com/MC5lan/WIN7Harness) 的各种优化逻辑全给“偷”了 ([WIN7Harness](https://github.com/MC5lan/WIN7Harness) 项目是基于 MIT 许可证发布的)。
+本项目是一个向下兼容 Windows 7 操作系统的极小化的 AI agent 工具，基于 Go 1.20 开发编译构建。(这也是最后一个支持 Windows 7 的 Golang 版本，目前已经停止接受安全更新，关于这一点，请谨慎。) 本项目是基于 [Be-Young](https://github.com/Be-Young) 的类似项目 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发实现，其实全是 AI agent 自己改的，我保证除了这份 [README](README.md) 之外的文件我一个字都没写过。倒是顺手把 [MC5lan](https://github.com/MC5lan)/[WIN7Harness](https://github.com/MC5lan/WIN7Harness) 的各种优化逻辑全给“偷”了 ([WIN7Harness](https://github.com/MC5lan/WIN7Harness) 项目是基于 MIT 许可证发布的，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))。
 
 ### 观念与主旨
 
@@ -53,10 +53,13 @@
 - [构建与发布](docs/build.md)：Go 1.20.14、32/64 位构建和便携目录。
 - [更新日志](docs/changelog.md)：0.4.x → 0.6.0。
 - [历史设计记录](docs/archive/rework-plan-v0.5.md)：v0.5 重构过程。
+- [开发：性能计划](docs/develop/performance-plan.md)：性能与可靠性工作项、基线和验收口径。
 
 ## 开源与许可
 
-由于上游 [win7-agent](https://github.com/Be-Young/win7-agent) 的作者 [Be-Young](https://github.com/Be-Young) 的类似项目 [win7-agent](https://github.com/Be-Young/win7-agent) 直到现在都还没有把 LICENSE 放到项目的根目录，因此本项目暂时还没有许可证。目前处于 Alpha 的内部验证阶段。当前版本号沿用旧项目的，迭代到了 v0.6.2，后续考虑重置和迁移。
+本项目采用 [MIT 许可证](LICENSE)。本项目是基于 [Be-Young](https://github.com/Be-Young) 的 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发的衍生作品，上游同样采用 MIT 许可证，原始版权声明保留在 `LICENSE` 中。部分优化逻辑参考并改编自 [MC5lan](https://github.com/MC5lan) 的 [WIN7Harness](https://github.com/MC5lan/WIN7Harness)（MIT 许可证），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+目前处于 Alpha 的内部验证阶段。当前版本号沿用旧项目的，迭代到了 v0.6.2，后续考虑重置和迁移。
 
 哦对了。最后祝你，身体健康。再见。
 

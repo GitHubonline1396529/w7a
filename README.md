@@ -16,7 +16,7 @@ That was an exaggeration — just a joke. Let's talk about this project seriousl
 
 This project is no different from all those products you have seen other developers vibe-code with coding agents. The only difference is that the author actually uses it, so if something goes wrong, I will know immediately.
 
-This is a minimal AI agent tool built for backward compatibility with Windows 7, developed and compiled with Go 1.20. (That is also the last Go version that supports Windows 7; it no longer receives security updates, so please be careful.) It is a second-round development based on the similar project [win7-agent](https://github.com/Be-Young/win7-agent) by [Be-Young](https://github.com/Be-Young).
+This is a minimal AI agent tool built for backward compatibility with Windows 7, developed and compiled with Go 1.20. (That is also the last Go version that supports Windows 7; it no longer receives security updates, so please be careful.) It is a second-round development based on the similar project [win7-agent](https://github.com/Be-Young/win7-agent) by [Be-Young](https://github.com/Be-Young). In fact, the code was entirely rewritten by AI agents — I guarantee I did not write a single character of any file other than this README. I did borrow all kinds of optimization ideas from [MC5lan](https://github.com/MC5lan)/[WIN7Harness](https://github.com/MC5lan/WIN7Harness) (the WIN7Harness project is released under the MIT License; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ### Philosophy and focus
 
@@ -53,10 +53,13 @@ Everything about this project lives under `docs`:
 - [Build](docs/build.md): Go 1.20.14, 32/64-bit builds, portable layout.
 - [Changelog](docs/changelog.md): 0.4.x → 0.6.0.
 - [Historical design notes](docs/archive/rework-plan-v0.5.md): the v0.5 rework.
+- [Development: performance plan](docs/develop/performance-plan.md): performance and reliability work items, baselines, and acceptance criteria.
 
 ## Open Source and Licensing
 
-Since upstream [win7-agent](https://github.com/Be-Young/win7-agent) has not placed a LICENSE file at the root of its repository, this project currently has no license. It is in an Alpha internal-validation stage. The version number follows the old project and has reached v0.6.2; a reset and migration may follow.
+This project is licensed under the [MIT License](LICENSE). It is a derivative work of [win7-agent](https://github.com/Be-Young/win7-agent) by [Be-Young](https://github.com/Be-Young), also under the MIT License; the original copyright notice is retained in `LICENSE`. Some optimization logic is adapted from [WIN7Harness](https://github.com/MC5lan/WIN7Harness) by [MC5lan](https://github.com/MC5lan) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The project is still in an Alpha internal-validation stage. The version number follows the old project and has reached v0.6.2; a reset and migration may follow.
 
 Oh, right. Finally, I wish you good health. Goodbye.
 

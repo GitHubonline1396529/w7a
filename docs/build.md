@@ -33,7 +33,7 @@ The script:
 2. runs `go test ./...`;
 3. builds `dist\w7a\w7a64.exe` (`GOARCH=amd64`);
 4. builds `dist\w7a\w7a32.exe` (`GOARCH=386`);
-5. copies `config`, `skills`, and `docs` once;
+5. copies `config`, `skills`, `docs`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, and the README files once;
 6. writes `checksums.txt`.
 
 ## Manual build
@@ -92,7 +92,10 @@ dist\w7a\
   w7a32.exe
   w7a64.exe
   checksums.txt
+  LICENSE
+  THIRD_PARTY_NOTICES.md
   README.md
+  README.zh_CN.md
   config\
     w7a.example.json
   skills\
@@ -112,6 +115,8 @@ dist\w7a\
     architecture.md
     build.md
     changelog.md
+    develop\
+      performance-plan.md
     archive\
       rework-plan-v0.5.md
 ```
@@ -138,5 +143,6 @@ folder together when copying to a USB drive or another machine.
   confirmation and are written to `logs\commands.log`.
 - Do not rename or encrypt EXE packages to bypass email controls. Use IT review,
   signing, or an internal software share.
-- This is a downstream rework; retain upstream attribution and confirm licensing
-  before public redistribution.
+- w7a is MIT-licensed; it is a downstream rework of win7-agent by Be-Young.
+  Keep the upstream copyright notice in `LICENSE` and the third-party notices
+  in `THIRD_PARTY_NOTICES.md` when redistributing.

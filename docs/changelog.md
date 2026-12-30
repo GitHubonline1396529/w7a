@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- License: w7a is now distributed under the MIT License, following upstream
+  win7-agent commit `224fdee`. Added `THIRD_PARTY_NOTICES.md` for the
+  MIT-licensed WIN7Harness optimizations referenced by the project; README.md
+  and README.zh_CN.md are kept in sync, and the performance plan moved to
+  `docs/develop/performance-plan.md`.
 - Prompts: the system, runtime, and compaction prompts now live in
   `internal/prompts/*.md` and are embedded with `go:embed`, so no prompt text is
   hardcoded in Go and nothing is read from disk at runtime.
