@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"w7a/internal/config"
 	"w7a/internal/openai"
@@ -9,6 +10,7 @@ import (
 
 type Conversation struct {
 	Messages []openai.Message
+	Summary  string
 }
 
 func (c *Conversation) Add(messages ...openai.Message) {
@@ -17,6 +19,15 @@ func (c *Conversation) Add(messages ...openai.Message) {
 
 func (c *Conversation) Reset() {
 	c.Messages = nil
+	c.Summary = ""
+}
+
+func (c *Conversation) Replace(messages []openai.Message) {
+	c.Messages = append([]openai.Message(nil), messages...)
+}
+
+func (c *Conversation) SetSummary(summary string) {
+	c.Summary = summary
 }
 
 func (c *Conversation) Len() int {
@@ -26,7 +37,8 @@ func (c *Conversation) Len() int {
 func (c *Conversation) Chars() int {
 	total := 0
 	for _, message := range c.Messages {
-		total += len([]rune(message.Content))
+		total += utf8.RuneCountInString(message.Content)
+		total += utf8.RuneCountInString(message.ReasoningContent)
 	}
 	return total
 }
@@ -140,9 +152,20 @@ func latestTurnStart(messages []openai.Message) int {
 }
 
 func truncateRunes(value string, max int, suffix string) string {
-	runes := []rune(value)
-	if len(runes) <= max {
+	if max <= 0 || utf8.RuneCountInString(value) <= max {
 		return value
 	}
-	return string(runes[:max]) + suffix
+	cut := 0
+	n := 0
+	for i := range value {
+		if n == max {
+			cut = i
+			break
+		}
+		n++
+	}
+	if cut == 0 {
+		return suffix
+	}
+	return value[:cut] + suffix
 }

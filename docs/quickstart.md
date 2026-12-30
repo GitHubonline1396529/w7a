@@ -16,6 +16,74 @@ This is the v0.6.2 EXE/CLI edition for Windows 7 SP1 x86/x64.
 w7a64.exe chat
 ```
 
+### Environment overrides
+
+For temporary endpoints or benchmarks, set these instead of editing the config
+file. They win over the active model profile:
+
+| Variable | Effect |
+|---|---|
+| `W7A_BASE_URL` | Chat completions URL |
+| `W7A_MODEL` | Model ID |
+| `W7A_API_KEY` | API key (never written to logs) |
+| `W7A_ACTIVE_MODEL` | Model profile name |
+| `W7A_PERF=1` | Append per-turn JSONL to `.w7a\logs\perf.jsonl` |
+| `W7A_NO_STARTUP=1` | Hide the `Startup: Nms` line |
+
+`w7a`, `w7a run`, and `w7a tools` print their startup time by default
+(`w7a run`/`tools` use stderr so stdout stays clean).
+
+### Context budget
+
+New installs default to token-budget mode with a 262144-token window:
+
+```json
+"max_output_tokens": 4096,
+"memory": {
+  "token_budget": true,
+  "context_window": 262144,
+  "compact_at": 0.6,
+  "compact_keep": 12
+}
+```
+
+- `context_window` and `max_output_tokens` can be overridden in a model
+  profile (`models.<name>.context_window`, `.max_output_tokens`).
+- Set `memory.token_budget: false` to return to the old character/turn limits.
+- In `chat`: `/context` shows estimated/calibrated tokens, cache hit and prefix
+  stats; `/compact` summarizes older turns immediately.
+
+### Transport and retries
+
+```json
+"timeout_seconds": 600,
+"llm": {
+  "stream": false,
+  "header_timeout_seconds": 60,
+  "idle_timeout_seconds": 45,
+  "max_retries": 3,
+  "retry_base_ms": 500
+}
+```
+
+- `timeout_seconds` is the total request budget including retries. New installs
+  default to 600; an existing config that explicitly sets 120 stays at 120.
+- `header_timeout_seconds` applies only to streaming requests; non-streaming
+  requests wait for headers until the total timeout.
+- `idle_timeout_seconds` resets whenever bytes arrive: after headers for a
+  stream, at the first body byte for non-streaming.
+- `408`/`425`/`429`/`5xx` and retryable network errors are retried up to
+  `max_retries`; `Retry-After` wins, otherwise exponential backoff with jitter.
+  Certificate errors, `400`/`401`/`403`/`404`, cancellations, and timeouts are
+  not retried.
+- `400` responses drop optional `stream_options`, `stream`, or reasoning fields
+  one at a time and remember that downgrade for the session.
+- `llm.stream` defaults to `false`; enable globally or per profile with
+  `"stream": true`. Streaming still accumulates the full response before
+  parsing tool calls or displaying text; it reduces idle/hang latency and
+  reports usage/TTFT. Gateways that reject or ignore streaming fall back to
+  plain JSON automatically. Compaction summaries always use non-streaming.
+
 ## Common commands
 
 ```bat
@@ -78,8 +146,9 @@ session, `/undo` restores the most recent snapshot.
 
 ## Memory
 
-History is in-memory only. Nothing is loaded from previous runs. The current
-session is trimmed by complete user turns and a character budget:
+History is in-memory only. Nothing is loaded from previous runs. Token-budget
+mode is the default; when `memory.token_budget` is `false`, the legacy
+turn/character limits apply:
 
 ```json
 "memory": {
@@ -91,8 +160,8 @@ session is trimmed by complete user turns and a character budget:
 }
 ```
 
-Use `/status` to see the current turn/character usage, and `/clear` to start a
-new in-memory session.
+Use `/status` and `/context` to inspect token usage and transport totals, and
+`/clear` to start a new in-memory session.
 
 ## Reasoning (thinking)
 
@@ -151,13 +220,21 @@ not injected every turn.
 `always: true` skills are inlined, but only for short critical rules. Bundled:
 
 - `w7a-tool-call` (always)
-- `win7-compat` (always)
-- `powershell-2` (always)
+- `win7-compat` (always, `targets: win7`)
+- `powershell-2` (always, `targets: win7`)
 - `file-tools`
 - `windows-admin`
 - `skill-authoring`
 
-Use `w7a skills` to list and `w7a skills show <name>` to inspect.
+`targets` limits an always skill to a compatibility target. When
+`prompt.target_os` does not match, the skill falls back to the catalog: it stays
+visible and loadable but is not inlined. `prompt.target_os` defaults to `auto`
+(the runtime host); `config/w7a.example.json` ships `win7`.
+
+`skills.overrides` sets any skill to `always`, `catalog`, or `off` without
+editing its `SKILL.md`.
+
+Use `w7a skills` to list resolved modes and `w7a skills show <name>` to inspect.
 
 ## Output format
 
@@ -232,5 +309,5 @@ Windows 7 ships PowerShell 2.0. Do not assume `Invoke-WebRequest`,
 - PowerShell 2.0 syntax is limited; the `powershell-2` skill documents the gaps.
 - The risk analyzer is best-effort, not a security sandbox.
 - Go 1.20 is the last Windows 7-compatible Go release.
-- Responses are not streamed token by token; the full reply appears after the API call completes.
+- Responses are still displayed only after the full reply is parsed; optional SSE transport (`llm.stream`, default off) does not stream tokens to the console.
 - The VS Code extension edition is not part of v0.6.

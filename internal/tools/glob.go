@@ -139,7 +139,7 @@ func (t *globTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	} else if len(matches) >= maxResults {
 		fmt.Fprintf(&b, "[result limit reached at %d]\n", maxResults)
 	}
-	return Result{Content: truncateRunes(b.String(), t.rt.Tools.MaxToolOutputChars)}
+	return Result{Content: b.String(), Truncated: len(matches) >= maxResults}
 }
 
 func compileGlob(pattern string) (*regexp.Regexp, error) {

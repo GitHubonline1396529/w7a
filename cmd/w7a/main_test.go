@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"testing"
 
@@ -50,5 +51,19 @@ func TestSetThinkingRejectsUnknownStyle(t *testing.T) {
 	ag := &agent.Agent{Config: env.active, Client: openai.New(openai.Config{})}
 	if err := setThinking(env, ag, "nonsense high"); err == nil {
 		t.Fatal("unknown style should fail instead of silently disabling")
+	}
+}
+
+func TestApplyEnvOverridesWinsOverConfig(t *testing.T) {
+	t.Setenv("W7A_BASE_URL", "https://example.test/v1/chat/completions")
+	t.Setenv("W7A_MODEL", "test-model")
+	t.Setenv("W7A_API_KEY", "secret")
+	cfg := config.Default()
+	cfg.BaseURL = "http://local"
+	cfg.Model = "local"
+	cfg.APIKey = "old"
+	got := applyEnvOverrides(cfg)
+	if got.BaseURL != os.Getenv("W7A_BASE_URL") || got.Model != "test-model" || got.APIKey != "secret" {
+		t.Fatalf("override failed: %#v", got)
 	}
 }

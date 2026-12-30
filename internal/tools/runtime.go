@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -29,6 +28,7 @@ type Runtime struct {
 	Workspace         string
 	BaseDir           string
 	SkillsDir         string
+	ArtifactsDir      string
 	Prompter          Prompter
 	Skills            *skills.Store
 	Backups           *BackupStore
@@ -83,12 +83,21 @@ func NewRuntime(cfg config.Config, baseDir string, prompter Prompter, store *ski
 		backupDir = filepath.Join(workspace, backupDir)
 	}
 
+	artifactDir := cfg.Tools.ArtifactDir
+	if artifactDir == "" {
+		artifactDir = filepath.Join(".w7a", "artifacts")
+	}
+	if !filepath.IsAbs(artifactDir) {
+		artifactDir = filepath.Join(workspace, artifactDir)
+	}
+
 	return &Runtime{
 		Tools:         cfg.Tools,
 		Command:       cfg.Command,
 		Workspace:     workspace,
 		BaseDir:       baseDir,
 		SkillsDir:     skillsDir,
+		ArtifactsDir:  artifactDir,
 		Prompter:      prompter,
 		Skills:        store,
 		Backups:       NewBackupStore(backupDir, cfg.Tools.BackupLimit, cfg.Tools.BackupMaxBytes),
@@ -113,24 +122,25 @@ func (r *Runtime) DetectPowerShell() {
 		r.PowerShellMajor = 2
 		return
 	case "", "auto", "detect":
+		if value, major, ok := powerShellRegistryVersion(); ok && value != "" {
+			r.PowerShellVersion = value
+			r.PowerShellMajor = major
+			return
+		}
 		path, err := findPowerShell(r.Command.PowerShellPath)
 		if err != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, path,
-			"-NoLogo", "-NoProfile", "-NonInteractive",
-			"-Command", "$PSVersionTable.PSVersion.ToString()").Output()
-		if err != nil {
+		fileMajor, fileMinor, build, ok := powerShellFileVersion(path)
+		if !ok {
 			return
 		}
-		version := strings.TrimSpace(string(out))
-		if version == "" {
+		name, productMajor := powerShellVersionName(fileMajor, fileMinor, build)
+		if name == "" {
 			return
 		}
-		r.PowerShellVersion = version
-		r.PowerShellMajor = parseMajor(version)
+		r.PowerShellVersion = name
+		r.PowerShellMajor = productMajor
 	default:
 		r.PowerShellVersion = configured
 		r.PowerShellMajor = parseMajor(configured)
@@ -320,6 +330,35 @@ func (r *Runtime) DefaultReadEncoding() string {
 
 func (r *Runtime) NewFileEncoding() string {
 	return platform.NormalizeEncoding(r.Tools.NewFileEncoding)
+}
+
+// SaveArtifact writes the full text of a tool result to the artifacts
+// directory and returns its absolute path. Artifacts are inside the workspace
+// so read_file can load them without an outside-workspace confirmation.
+func (r *Runtime) SaveArtifact(tool, content string) (string, error) {
+	if r == nil || content == "" {
+		return "", nil
+	}
+	if err := os.MkdirAll(r.ArtifactsDir, 0755); err != nil {
+		return "", err
+	}
+	base := sanitizeName(tool)
+	if base == "" {
+		base = "tool"
+	}
+	stamp := time.Now().Format("20060102-150405.000000")
+	name := stamp + "-" + base + ".log"
+	path := filepath.Join(r.ArtifactsDir, name)
+	for i := 1; ; i++ {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		path = filepath.Join(r.ArtifactsDir, fmt.Sprintf("%s-%d-%s.log", stamp, i, base))
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 func (r *Runtime) SaveBackup(path string) (Backup, error) {

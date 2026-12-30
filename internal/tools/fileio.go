@@ -23,12 +23,32 @@ func readFileLimited(path string, maxBytes int64) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	if maxBytes <= 0 || info.Size() <= maxBytes {
-		data, err := io.ReadAll(file)
-		return data, false, err
+		if info.Size() <= 0 {
+			return nil, false, nil
+		}
+		data := make([]byte, info.Size())
+		if _, err := io.ReadFull(file, data); err != nil {
+			return nil, false, err
+		}
+		return data, false, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
-	if err != nil {
-		return nil, false, err
+	data := make([]byte, 0, maxBytes)
+	buf := make([]byte, 32*1024)
+	remaining := maxBytes
+	for remaining > 0 {
+		n := int64(len(buf))
+		if n > remaining {
+			n = remaining
+		}
+		read, readErr := file.Read(buf[:n])
+		data = append(data, buf[:read]...)
+		remaining -= int64(read)
+		if readErr != nil {
+			if readErr == io.EOF {
+				break
+			}
+			return nil, false, readErr
+		}
 	}
 	return trimIncompleteUTF8(data), true, nil
 }
@@ -112,14 +132,26 @@ func normalizeEOL(text, eol string) string {
 }
 
 func truncateRunes(value string, max int) string {
-	if max <= 0 {
+	return truncateRunesSuffix(value, max, "\n... [output truncated]")
+}
+
+func truncateRunesSuffix(value string, max int, suffix string) string {
+	if max <= 0 || utf8.RuneCountInString(value) <= max {
 		return value
 	}
-	runes := []rune(value)
-	if len(runes) <= max {
-		return value
+	cut := 0
+	n := 0
+	for i := range value {
+		if n == max {
+			cut = i
+			break
+		}
+		n++
 	}
-	return string(runes[:max]) + "\n... [output truncated]"
+	if cut == 0 {
+		return suffix
+	}
+	return value[:cut] + suffix
 }
 
 func countLines(text string) int {

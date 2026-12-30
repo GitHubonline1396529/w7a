@@ -51,6 +51,10 @@ func Decode(data []byte) (string, string, error) {
 	if len(data) >= 2 && data[0] == 0xFE && data[1] == 0xFF {
 		return decodeUTF16(data[2:], false), EncodingUTF16BE, nil
 	}
+	if !hasHighBit(data) {
+		// Pure ASCII is valid UTF-8 and identical in every ANSI code page.
+		return string(data), EncodingUTF8, nil
+	}
 	if utf8.Valid(data) {
 		text := string(data)
 		if containsCJK(text) {
@@ -65,6 +69,15 @@ func Decode(data []byte) (string, string, error) {
 		return text, EncodingANSI, nil
 	}
 	return string(data), "", errors.New("unable to detect text encoding; pass encoding explicitly")
+}
+
+func hasHighBit(data []byte) bool {
+	for _, b := range data {
+		if b >= 0x80 {
+			return true
+		}
+	}
+	return false
 }
 
 func DecodeWithEncoding(data []byte, encoding string) (string, string, error) {
@@ -126,6 +139,9 @@ func DecodeCommandOutput(data []byte) string {
 	}
 	if !bytes.ContainsRune(data, 0) && utf8.Valid(data) {
 		text := string(data)
+		if !hasHighBit(data) {
+			return text
+		}
 		if containsCJK(text) {
 			return text
 		}
@@ -161,12 +177,13 @@ func LooksBinary(text string) bool {
 	if text == "" {
 		return false
 	}
-	runes := []rune(text)
-	if len(runes) > 8192 {
-		runes = runes[:8192]
-	}
+	count := 0
 	control := 0
-	for _, r := range runes {
+	for _, r := range text {
+		if count >= 8192 {
+			break
+		}
+		count++
 		if r == 0 {
 			return true
 		}
@@ -174,7 +191,7 @@ func LooksBinary(text string) bool {
 			control++
 		}
 	}
-	return len(runes) > 0 && float64(control)/float64(len(runes)) > 0.10
+	return count > 0 && float64(control)/float64(count) > 0.10
 }
 
 func decodeUTF16(data []byte, littleEndian bool) string {

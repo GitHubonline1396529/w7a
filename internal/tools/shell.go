@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -12,9 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -133,22 +130,60 @@ func (t *shellTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	timeoutCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
-	cmd, shellName, err := t.buildCommand(timeoutCtx, command, cwd)
+	cmd, shellName, err := t.buildCommand(command, cwd)
 	if err != nil {
 		return errorResult(err)
 	}
-	output := &lockedBuffer{limit: t.rt.Command.MaxOutputBytes}
+	output := newHeadTailBuffer(t.rt.Command.MaxOutputBytes)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.Dir = cwd
 	cmd.Env = os.Environ()
+	// Bounded grandchildren can inherit the pipe. WaitDelay prevents Run from
+	// hanging forever after the shell itself exited.
+	cmd.WaitDelay = 3 * time.Second
 
-	runErr := cmd.Run()
-	if timeoutCtx.Err() == context.DeadlineExceeded {
-		if cmd.Process != nil && runtime.GOOS == "windows" {
-			_ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
+	job := newProcessJob()
+	if job != nil {
+		defer job.close()
+	}
+	if err := cmd.Start(); err != nil {
+		return errorResult(err)
+	}
+	assigned := job != nil && job.assign(cmd.Process.Pid)
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-timeoutCtx.Done():
+		if job != nil {
+			job.kill()
 		}
-		runErr = fmt.Errorf("command timed out after %d seconds", timeout)
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			if job == nil || !assigned {
+				killProcessTree(cmd.Process.Pid)
+			}
+		}
+		select {
+		case runErr = <-done:
+		case <-time.After(3 * time.Second):
+			runErr = errors.New("process did not exit after being terminated")
+		}
+		if errors.Is(timeoutCtx.Err(), context.DeadlineExceeded) {
+			runErr = fmt.Errorf("command timed out after %d seconds", timeout)
+		} else {
+			runErr = errors.New("command canceled")
+		}
+	}
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		// The process exited; a grandchild kept the pipe open. Treat it as
+		// success and let the user decide whether the background process
+		// should keep running.
+		runErr = nil
 	}
 	t.audit(command, cwd, runErr)
 
@@ -169,7 +204,7 @@ func (t *shellTool) Run(ctx context.Context, raw json.RawMessage) Result {
 		content += "\nerror: " + runErr.Error()
 	}
 	content += "\noutput:\n" + text
-	return Result{Content: truncateRunes(content, t.rt.Tools.MaxToolOutputChars), IsError: isError}
+	return Result{Content: content, IsError: isError, Truncated: output.Truncated()}
 }
 
 func (t *shellTool) shellName() string {
@@ -179,17 +214,71 @@ func (t *shellTool) shellName() string {
 	return "PowerShell"
 }
 
-func (t *shellTool) buildCommand(ctx context.Context, command, cwd string) (*exec.Cmd, string, error) {
+// fastPathExecutables are simple external programs whose command line has the
+// same meaning in cmd.exe and PowerShell. Anything that might contain
+// PowerShell syntax is rejected and keeps the existing PowerShell path.
+var fastPathExecutables = map[string]bool{
+	"go": true, "git": true, "node": true, "npm": true, "npx": true, "pnpm": true, "yarn": true,
+	"python": true, "python3": true, "py": true, "pip": true, "pip3": true, "uv": true,
+	"cargo": true, "rustc": true, "java": true, "javac": true, "mvn": true, "gradle": true,
+	"gradlew": true, "make": true, "cmake": true, "ninja": true, "dotnet": true,
+	"gcc": true, "g++": true, "clang": true, "clang++": true, "cl": true, "msbuild": true,
+	"rg": true, "fd": true, "7z": true, "tar": true, "curl": true, "wget": true,
+	"where": true, "dir": true, "type": true, "copy": true, "move": true, "del": true,
+	"mkdir": true, "rmdir": true, "tasklist": true, "taskkill": true, "ipconfig": true,
+	"ping": true, "netstat": true, "findstr": true, "robocopy": true, "xcopy": true,
+	"attrib": true, "icacls": true, "takeown": true, "whoami": true, "hostname": true,
+	"systeminfo": true,
+}
+
+// shouldUseCmdFastPath only accepts commands that cannot mean something
+// different in cmd.exe: a known executable, no variables, no pipelines, no
+// grouping, no redirection, no statement separators.
+func shouldUseCmdFastPath(command string) bool {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return false
+	}
+	// 2>&1 means the same thing in cmd.exe and is common in tool calls.
+	check := strings.ReplaceAll(command, "2>&1", "")
+	for _, ch := range check {
+		switch ch {
+		case '$', '`', ';', '|', '&', '>', '<', '(', ')', '{', '}', '[', ']', '@', '!', '%', '^':
+			return false
+		}
+	}
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return false
+	}
+	first := fields[0]
+	base := strings.ToLower(filepath.Base(first))
+	ext := strings.ToLower(filepath.Ext(base))
+	switch ext {
+	case ".ps1":
+		return false
+	case ".exe", ".bat", ".cmd":
+		return true
+	}
+	return fastPathExecutables[base]
+}
+
+func (t *shellTool) buildCommand(command, cwd string) (*exec.Cmd, string, error) {
 	if runtime.GOOS != "windows" {
-		return exec.CommandContext(ctx, "/bin/sh", "-c", command), "sh", nil
+		return exec.Command("/bin/sh", "-c", command), "sh", nil
+	}
+	if t.rt.Command.FastPath && shouldUseCmdFastPath(command) {
+		if cmd := windowsCmd(command); cmd != nil {
+			return cmd, "cmd (fast path)", nil
+		}
 	}
 	if strings.EqualFold(t.rt.Command.Shell, "cmd") {
-		return exec.CommandContext(ctx, "cmd.exe", "/C", command), "cmd", nil
+		return exec.Command("cmd.exe", "/C", command), "cmd", nil
 	}
 	powerShell, err := findPowerShell(t.rt.Command.PowerShellPath)
 	if err != nil {
 		if t.rt.Command.FallbackToCmd {
-			return exec.CommandContext(ctx, "cmd.exe", "/C", command), "cmd (PowerShell fallback)", nil
+			return exec.Command("cmd.exe", "/C", command), "cmd (PowerShell fallback)", nil
 		}
 		return nil, "", err
 	}
@@ -204,7 +293,7 @@ func (t *shellTool) buildCommand(ctx context.Context, command, cwd string) (*exe
 	} else {
 		args = append(args, "-Command", command)
 	}
-	return exec.CommandContext(ctx, powerShell, args...), "PowerShell 2.0", nil
+	return exec.Command(powerShell, args...), "PowerShell 2.0", nil
 }
 
 func findPowerShell(configured string) (string, error) {
@@ -274,42 +363,4 @@ func (t *shellTool) audit(command, cwd string, runErr error) {
 func auditField(value string) string {
 	replacer := strings.NewReplacer("\\", "\\\\", "\r", "\\r", "\n", "\\n", "\t", "\\t")
 	return replacer.Replace(value)
-}
-
-type lockedBuffer struct {
-	mu        sync.Mutex
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	written := len(p)
-	if b.limit <= 0 {
-		_, _ = b.buf.Write(p)
-		return written, nil
-	}
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		if remaining > len(p) {
-			remaining = len(p)
-		}
-		_, _ = b.buf.Write(p[:remaining])
-	}
-	if remaining < len(p) {
-		b.truncated = true
-	}
-	return written, nil
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	text := b.buf.String()
-	if b.truncated {
-		text += "\n[output truncated]"
-	}
-	return text
 }

@@ -1,12 +1,13 @@
 ---
 name: powershell-2
-description: Windows PowerShell 2.0 syntax, quoting, and compatibility rules. Read before writing shell commands.
+description: Windows PowerShell 2.0 syntax and compatibility rules. Read before writing shell commands for Windows 7.
 always: true
+targets: win7
 ---
 
 # PowerShell 2.0
 
-The default shell is Windows PowerShell 2.0. Use simple, compatible syntax.
+When the compatibility target is Windows 7, assume Windows PowerShell 2.0. Use simple, compatible syntax.
 
 - No `&&`, `||`, `??`, `?:`, `-Parallel`, or `$PSStyle`.
 - No `Get-ChildItem -File/-Directory`, `-Depth`, `Invoke-WebRequest`, `Invoke-RestMethod`, `ConvertFrom-Json`, `ConvertTo-Json`, `Expand-Archive`, `Get-FileHash`, `Unblock-File`, `$PSScriptRoot`, or `$PSCommandPath`.

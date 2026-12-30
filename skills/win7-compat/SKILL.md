@@ -1,12 +1,14 @@
 ---
 name: win7-compat
-description: Windows 7 x86/x64 platform, encoding, path, and permission rules. Consult before OS-specific operations.
+description: Windows 7 x86/x64 compatibility baseline. Read when targeting Windows 7.
 always: true
+targets: win7
 ---
 
 # Windows 7 compatibility
 
-Target: Windows 7 SP1 x86 or x64, PowerShell 2.0, cmd.exe, .NET 2.0/3.5.
+Compatibility baseline: Windows 7 SP1 x86 or x64, PowerShell 2.0, cmd.exe, .NET 2.0/3.5.
+The runtime host may be newer; when it is, still produce output that runs on the compatibility target.
 
 - Do not assume PowerShell 3/4/5/7 features. Read `references/powershell-2.md` when you need the full syntax matrix.
 - Prefer the file tools for file operations. Never use `echo`, `Set-Content`, `Out-File`, or shell redirection to create or modify files.

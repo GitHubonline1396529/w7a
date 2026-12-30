@@ -59,7 +59,7 @@
       </feMerge>
     </filter>
     <filter id="sparkGlow" x="-120%" y="-120%" width="340%" height="340%">
-      <feGaussianBlur stdDeviation="2.6" result="b"/>
+      <feGaussianBlur stdDeviation="3.8" result="b"/>
       <feMerge>
         <feMergeNode in="b"/>
         <feMergeNode in="b"/>
@@ -109,12 +109,12 @@
 
   <!-- AI sparkle -->
   <g filter="url(#sparkGlow)">
-    <path d="M 210 33
-             C 211.2 42.8 214.6 46.2 224.4 47.4
-             C 214.6 48.6 211.2 52 210 61.8
-             C 208.8 52 205.4 48.6 195.6 47.4
-             C 205.4 46.2 208.8 42.8 210 33 Z"
+    <path d="M 204 21.5
+             C 206.7 43.6 214.4 51.3 236.5 54
+             C 214.4 56.7 206.7 64.4 204 86.5
+             C 201.3 64.4 193.6 56.7 171.5 54
+             C 193.6 51.3 201.3 43.6 204 21.5 Z"
           fill="url(#spark)"/>
-    <circle cx="220" cy="62" r="2.1" fill="#D8FAFF" opacity=".85"/>
+    <circle cx="229" cy="74" r="3" fill="#D8FAFF" opacity=".85"/>
   </g>
 </svg>

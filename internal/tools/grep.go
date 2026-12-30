@@ -1,15 +1,25 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"w7a/internal/platform"
+)
+
+const (
+	grepMaxFiles    = 5000
+	grepMaxBytes    = 32 << 20
+	grepMaxFileSize = 2 << 20
+	grepMaxDuration = 3 * time.Second
 )
 
 type grepTool struct {
@@ -55,16 +65,25 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	if pattern == "" {
 		return errorResult(fmt.Errorf("pattern is required"))
 	}
-	if args.Literal {
-		pattern = regexp.QuoteMeta(pattern)
+
+	literalText := ""
+	var re *regexp.Regexp
+	var err error
+	if args.Literal && args.CaseSensitive {
+		literalText = pattern
+	} else {
+		if args.Literal {
+			pattern = regexp.QuoteMeta(pattern)
+		}
+		if !args.CaseSensitive {
+			pattern = "(?i)" + pattern
+		}
+		re, err = regexp.Compile(pattern)
+		if err != nil {
+			return errorResult(fmt.Errorf("invalid pattern: %w", err))
+		}
 	}
-	if !args.CaseSensitive {
-		pattern = "(?i)" + pattern
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return errorResult(fmt.Errorf("invalid pattern: %w", err))
-	}
+
 	if strings.TrimSpace(args.Path) == "" {
 		args.Path = "."
 	}
@@ -75,7 +94,11 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	if err := t.rt.AuthorizeRead(ctx, "grep", abs, outside, trusted); err != nil {
 		return errorResult(err)
 	}
+
 	maxResults := args.MaxResults
+	if maxResults <= 0 {
+		maxResults = t.rt.Tools.MaxSearchResults
+	}
 	if maxResults <= 0 {
 		maxResults = 100
 	}
@@ -91,20 +114,42 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	}
 
 	var b strings.Builder
+	b.Grow(4096)
 	matches := 0
 	files := 0
+	entries := 0
+	var bytesRead int64
 	limitReached := false
+	scanStopped := ""
+	deadline := time.Now().Add(grepMaxDuration)
+
 	_ = filepath.WalkDir(abs, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() {
-			if d != nil && d.IsDir() {
-				if strings.HasPrefix(d.Name(), ".") && path != abs {
-					return filepath.SkipDir
-				}
-				switch strings.ToLower(d.Name()) {
-				case ".git", "node_modules", ".agent", ".w7a", "$recycle.bin", "system volume information":
-					return filepath.SkipDir
-				}
+		if walkErr != nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			scanStopped = "canceled"
+			return filepath.SkipAll
+		}
+		if entries > 0 && (entries >= grepMaxFiles || time.Now().After(deadline) || bytesRead >= grepMaxBytes) {
+			scanStopped = "scan budget reached"
+			return filepath.SkipAll
+		}
+		if path == abs {
+			return nil
+		}
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
 			}
+			switch strings.ToLower(d.Name()) {
+			case ".git", "node_modules", "vendor", "dist", "build", "target",
+				"__pycache__", ".agent", ".w7a", "$recycle.bin", "system volume information":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if strings.HasPrefix(d.Name(), ".") {
@@ -115,16 +160,20 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 			if matchErr != nil || !matched {
 				return nil
 			}
-		}
-		info, statErr := d.Info()
-		if statErr != nil || info.Size() > t.rt.Tools.MaxReadBytes {
+		} else if !isProbablyTextFile(d.Name()) {
 			return nil
 		}
-		data, truncated, readErr := readFileLimited(path, t.rt.Tools.MaxReadBytes)
+		info, statErr := d.Info()
+		if statErr != nil || info.Size() > grepMaxFileSize {
+			return nil
+		}
+		entries++
+		data, readErr := os.ReadFile(path)
 		if readErr != nil || len(data) == 0 {
 			return nil
 		}
-		if strings.IndexByte(string(data), 0) >= 0 {
+		bytesRead += int64(len(data))
+		if bytes.IndexByte(data, 0) >= 0 {
 			return nil
 		}
 		text, _, decodeErr := platform.Decode(data)
@@ -134,7 +183,14 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 		fileMatched := false
 		for i, line := range lines {
-			if !re.MatchString(strings.TrimSuffix(line, "\r")) {
+			line = strings.TrimSuffix(line, "\r")
+			matched := false
+			if literalText != "" {
+				matched = strings.Contains(line, literalText)
+			} else {
+				matched = re.MatchString(line)
+			}
+			if !matched {
 				continue
 			}
 			matches++
@@ -167,21 +223,39 @@ func (t *grepTool) Run(ctx context.Context, raw json.RawMessage) Result {
 		if fileMatched {
 			files++
 		}
-		if truncated {
-			fmt.Fprintf(&b, "[note] %s was truncated while searching\n", filepath.ToSlash(path))
-		}
 		if limitReached {
 			return filepath.SkipAll
 		}
 		return nil
 	})
+
 	if matches == 0 {
-		return Result{Content: fmt.Sprintf("no matches for %q under %s", args.Pattern, abs)}
+		content := fmt.Sprintf("no matches for %q under %s", args.Pattern, abs)
+		if scanStopped != "" {
+			content += "\n[" + scanStopped + "]"
+		}
+		return Result{Content: content}
 	}
 	header := fmt.Sprintf("root: %s\npattern: %s\nmatches: %d in %d files\n", abs, args.Pattern, matches, files)
 	content := header + b.String()
 	if limitReached {
 		content += fmt.Sprintf("[result limit reached at %d]\n", maxResults)
 	}
-	return Result{Content: truncateRunes(content, t.rt.Tools.MaxToolOutputChars)}
+	if scanStopped != "" {
+		content += "[" + scanStopped + "]\n"
+	}
+	return Result{Content: content, Truncated: scanStopped != "" || limitReached}
+}
+
+func isProbablyTextFile(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".go", ".py", ".js", ".ts", ".tsx", ".jsx", ".c", ".h", ".cpp", ".hpp", ".cs",
+		".java", ".kt", ".rs", ".rb", ".php", ".swift", ".m", ".mm", ".sh", ".bat", ".cmd",
+		".ps1", ".sql", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".md",
+		".txt", ".html", ".htm", ".css", ".scss", ".less", ".xml", ".vue", ".svelte",
+		".mod", ".sum", ".gradle", ".properties", ".log", ".csv", ".gitignore", ".env":
+		return true
+	}
+	return ext == ""
 }

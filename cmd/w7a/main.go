@@ -8,17 +8,23 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"w7a/internal/agent"
 	"w7a/internal/config"
 	"w7a/internal/conversation"
+	"w7a/internal/metrics"
 	"w7a/internal/openai"
+	"w7a/internal/platform"
 	"w7a/internal/skills"
 	"w7a/internal/tools"
 )
 
 const version = "0.6.2"
+
+var processStart = time.Now()
 
 type runtimeEnv struct {
 	baseDir    string
@@ -27,6 +33,7 @@ type runtimeEnv struct {
 	active     config.Config
 	client     *openai.Client
 	skills     *skills.Store
+	readyMs    int64
 }
 
 func main() {
@@ -66,6 +73,16 @@ func run(args []string) error {
 	}
 }
 
+// skillOptions resolves the compatibility target once so prompt and skill
+// modes agree for the whole session.
+func skillOptions(cfg config.Config) skills.Options {
+	host := platform.HostOS()
+	return skills.Options{
+		Overrides: cfg.Skills.Overrides,
+		Target:    config.ResolveTarget(cfg.Prompt.TargetOS, host.Family),
+	}
+}
+
 func loadEnv() (runtimeEnv, error) {
 	base := baseDir()
 	configPath := config.DefaultConfigPath(base)
@@ -73,9 +90,9 @@ func loadEnv() (runtimeEnv, error) {
 	if err != nil {
 		return runtimeEnv{}, err
 	}
-	active := cfg.ResolveModel("")
+	active := applyEnvOverrides(cfg.ResolveModel(envProfile(cfg)))
 	client := newClient(base, active)
-	store, skillErr := skills.LoadDir(absMaybe(base, cfg.Skills.Dir))
+	store, skillErr := skills.LoadDir(absMaybe(base, cfg.Skills.Dir), skillOptions(cfg))
 	if skillErr != nil {
 		fmt.Fprintln(os.Stderr, "skills warning:", skillErr)
 	}
@@ -94,14 +111,75 @@ func loadEnv() (runtimeEnv, error) {
 
 func newClient(base string, cfg config.Config) *openai.Client {
 	return openai.New(openai.Config{
-		BaseURL:            cfg.BaseURL,
-		Model:              cfg.Model,
-		APIKey:             cfg.APIKey,
-		TimeoutSeconds:     cfg.TimeoutSeconds,
-		CAFile:             absMaybe(base, cfg.CAFile),
-		InsecureSkipVerify: cfg.InsecureSkipVerify,
-		Headers:            cfg.Headers,
-		Reasoning:          cfg.Reasoning,
+		BaseURL:              cfg.BaseURL,
+		Model:                cfg.Model,
+		APIKey:               cfg.APIKey,
+		TimeoutSeconds:       cfg.TimeoutSeconds,
+		MaxTokens:            cfg.MaxOutputTokens,
+		Stream:               cfg.LLM.Stream,
+		HeaderTimeoutSeconds: cfg.LLM.HeaderTimeoutSeconds,
+		IdleTimeoutSeconds:   cfg.LLM.IdleTimeoutSeconds,
+		MaxRetries:           cfg.LLM.MaxRetries,
+		RetryBaseMs:          cfg.LLM.RetryBaseMs,
+		CAFile:               absMaybe(base, cfg.CAFile),
+		InsecureSkipVerify:   cfg.InsecureSkipVerify,
+		Headers:              cfg.Headers,
+		Reasoning:            cfg.Reasoning,
+	})
+}
+
+// applyEnvOverrides lets benchmarks and CI provide credentials without writing
+// them to config/w7a.json. Environment values win over the active profile.
+func applyEnvOverrides(cfg config.Config) config.Config {
+	if v := strings.TrimSpace(os.Getenv("W7A_BASE_URL")); v != "" {
+		cfg.BaseURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("W7A_MODEL")); v != "" {
+		cfg.Model = v
+	}
+	if v := strings.TrimSpace(os.Getenv("W7A_API_KEY")); v != "" {
+		cfg.APIKey = v
+	}
+	return cfg
+}
+
+func (env *runtimeEnv) markReady() {
+	env.readyMs = time.Since(processStart).Milliseconds()
+}
+
+func startupEnabled() bool {
+	return strings.TrimSpace(os.Getenv("W7A_NO_STARTUP")) == ""
+}
+
+func printStartup(env *runtimeEnv, w io.Writer) {
+	if startupEnabled() {
+		fmt.Fprintf(w, "startup: %dms\n", env.readyMs)
+	}
+}
+
+func recordStartup(env *runtimeEnv) {
+	if !metrics.Enabled() {
+		return
+	}
+	_ = metrics.Append(env.baseDir, map[string]any{
+		"kind":    "startup",
+		"at":      time.Now().Format(time.RFC3339),
+		"version": version,
+		"ms":      env.readyMs,
+		"goos":    runtime.GOOS,
+		"goarch":  runtime.GOARCH,
+	})
+}
+
+func recordTurn(env *runtimeEnv, ag *agent.Agent) {
+	if !metrics.Enabled() {
+		return
+	}
+	_ = metrics.Append(env.baseDir, map[string]any{
+		"kind":    "turn",
+		"at":      time.Now().Format(time.RFC3339),
+		"stats":   ag.LastStats(),
+		"session": ag.SessionStats(),
 	})
 }
 
@@ -123,6 +201,8 @@ func chat(env *runtimeEnv) error {
 	if err != nil {
 		return err
 	}
+	env.markReady()
+	recordStartup(env)
 	printBanner(env, ag)
 	for {
 		fmt.Printf("[%s]> ", env.active.Model)
@@ -144,7 +224,21 @@ func chat(env *runtimeEnv) error {
 			chatHelp()
 			continue
 		case line == "/status":
+			printStartup(env, os.Stdout)
 			fmt.Print(ag.Status())
+			continue
+		case line == "/context":
+			fmt.Print(ag.ContextReport())
+			continue
+		case line == "/compact":
+			compactCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			msg, compactErr := ag.Compact(compactCtx)
+			cancel()
+			if compactErr != nil {
+				fmt.Println("compact error:", compactErr)
+			} else {
+				fmt.Println(msg)
+			}
 			continue
 		case line == "/mode":
 			fmt.Printf("output mode: %s\n", config.NormalizeOutputMode(env.cfg.Output.Mode))
@@ -172,7 +266,7 @@ func chat(env *runtimeEnv) error {
 			printSkills(env.skills)
 			continue
 		case line == "/skills reload":
-			store, reloadErr := skills.LoadDir(absMaybe(env.baseDir, env.cfg.Skills.Dir))
+			store, reloadErr := skills.LoadDir(absMaybe(env.baseDir, env.cfg.Skills.Dir), skillOptions(env.cfg))
 			if reloadErr != nil {
 				fmt.Println("skills reload error:", reloadErr)
 				continue
@@ -209,6 +303,7 @@ func chat(env *runtimeEnv) error {
 		if err := ag.RunTurn(context.Background(), line); err != nil {
 			fmt.Println("error:", err)
 		}
+		recordTurn(env, ag)
 	}
 }
 
@@ -244,7 +339,12 @@ func runOnce(env *runtimeEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	return ag.RunTurn(context.Background(), task)
+	env.markReady()
+	recordStartup(env)
+	printStartup(env, os.Stderr)
+	err = ag.RunTurn(context.Background(), task)
+	recordTurn(env, ag)
+	return err
 }
 
 func listTools(env *runtimeEnv) error {
@@ -253,6 +353,9 @@ func listTools(env *runtimeEnv) error {
 	if err != nil {
 		return err
 	}
+	env.markReady()
+	recordStartup(env)
+	printStartup(env, os.Stderr)
 	fmt.Println(tools.FormatSpecs(ag.Tools.Specs()))
 	return nil
 }
@@ -269,7 +372,7 @@ func skillsCommand(env *runtimeEnv, args []string) error {
 		}
 		return showSkill(env.skills, args[1])
 	case "reload":
-		store, err := skills.LoadDir(absMaybe(env.baseDir, env.cfg.Skills.Dir))
+		store, err := skills.LoadDir(absMaybe(env.baseDir, env.cfg.Skills.Dir), skillOptions(env.cfg))
 		if err != nil {
 			return err
 		}
@@ -287,24 +390,28 @@ func printSkills(store *skills.Store) {
 		return
 	}
 	for _, skill := range store.Skills {
-		marker := ""
-		if skill.Always {
-			marker = " [always]"
+		marker := "[" + string(store.ModeOf(skill)) + "]"
+		if len(skill.Targets) > 0 {
+			marker += " targets=" + strings.Join(skill.Targets, ",")
 		}
 		desc := skill.Description
 		if len(desc) > 100 {
 			desc = string([]rune(desc)[:100]) + "..."
 		}
-		fmt.Printf("%s%s\t%s\n", skill.Name, marker, desc)
+		fmt.Printf("%s\t%s\t%s\n", skill.Name, marker, desc)
 	}
 }
 
 func showSkill(store *skills.Store, name string) error {
-	skill, ok := store.Get(name)
+	skill, mode, ok := store.Lookup(name)
 	if !ok {
 		return fmt.Errorf("unknown skill %q", name)
 	}
-	fmt.Printf("# %s\npath: %s\nalways: %t\n\n%s\n", skill.Name, skill.Path, skill.Always, skill.Raw)
+	targets := "-"
+	if len(skill.Targets) > 0 {
+		targets = strings.Join(skill.Targets, ", ")
+	}
+	fmt.Printf("# %s\npath: %s\nmode: %s\ntargets: %s\n\n%s\n", skill.Name, skill.Path, mode, targets, skill.Raw)
 	return nil
 }
 
@@ -341,10 +448,17 @@ func switchModel(env *runtimeEnv, name string) error {
 	if err := config.Save(env.configPath, env.cfg); err != nil {
 		return err
 	}
-	env.active = env.cfg.ResolveModel("")
+	env.active = applyEnvOverrides(env.cfg.ResolveModel(envProfile(env.cfg)))
 	env.client = newClient(env.baseDir, env.active)
 	fmt.Printf("switched model: %s\n", env.active.Model)
 	return nil
+}
+
+func envProfile(cfg config.Config) string {
+	if v := strings.TrimSpace(os.Getenv("W7A_ACTIVE_MODEL")); v != "" {
+		return v
+	}
+	return cfg.ActiveModel
 }
 
 var reasoningStyles = map[string]bool{
@@ -434,6 +548,9 @@ func printBanner(env *runtimeEnv, ag *agent.Agent) {
 	fmt.Printf("Workspace: %s\n", ag.Runtime.Workspace)
 	fmt.Printf("Tools: %d, skills: %d, output: %s, history: in-memory only\n",
 		len(ag.Tools.Tools()), len(env.skills.Skills), config.NormalizeOutputMode(env.cfg.Output.Mode))
+	if startupEnabled() {
+		fmt.Printf("Startup: %dms\n", env.readyMs)
+	}
 	fmt.Println("Type /help for commands, /status for context, /quit to exit.")
 }
 
@@ -488,6 +605,8 @@ Usage:
 Chat commands:
   /help
   /status
+  /context
+  /compact
   /clear | /new
   /skills
   /skills reload
@@ -503,6 +622,8 @@ Chat commands:
 func chatHelp() {
 	fmt.Println(`Chat commands:
   /status        show model, workspace, tools, and history usage
+  /context       show token budget, calibration, cache hit and prefix stats
+  /compact       summarize older turns into a compact summary now
   /clear /new    clear the current in-memory session
   /skills        list available skills
   /skills reload reload skill files from disk

@@ -26,9 +26,10 @@ type Call struct {
 }
 
 type Result struct {
-	Content  string
-	IsError  bool
-	Metadata map[string]any
+	Content   string
+	IsError   bool
+	Truncated bool
+	Metadata  map[string]any
 }
 
 type Tool interface {

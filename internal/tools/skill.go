@@ -44,15 +44,21 @@ func (t *readSkillTool) Run(_ context.Context, raw json.RawMessage) Result {
 	if store == nil {
 		return errorResult(fmt.Errorf("skills are not loaded"))
 	}
-	skill, ok := store.Get(name)
+	skill, mode, ok := store.Lookup(name)
 	if !ok {
 		var names []string
 		for _, item := range store.Skills {
+			if store.ModeOf(item) == skills.ModeOff {
+				continue
+			}
 			names = append(names, item.Name)
 		}
 		return errorResult(fmt.Errorf("unknown skill %q; available skills: %s", name, strings.Join(names, ", ")))
 	}
-	if skill.Always {
+	if mode == skills.ModeOff {
+		return errorResult(fmt.Errorf("skill %q is disabled by configuration", skill.Name))
+	}
+	if mode == skills.ModeAlways {
 		return Result{Content: fmt.Sprintf("skill %q is always inlined in the system prompt; no need to reload it", skill.Name)}
 	}
 	if t.rt.IsSkillLoaded != nil && t.rt.IsSkillLoaded(skill.Name) {

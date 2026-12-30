@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+- Prompts: the system, runtime, and compaction prompts now live in
+  `internal/prompts/*.md` and are embedded with `go:embed`, so no prompt text is
+  hardcoded in Go and nothing is read from disk at runtime.
+- Prompts: the runtime host and the compatibility target are reported
+  separately. The host is detected with `RtlGetVersion`; the target comes from
+  `prompt.target_os` (`auto` default, `win7` in the example config). The
+  unconditional "target machine is Windows 7 SP1" claim is gone.
+- Skills: new `targets` frontmatter and `skills.overrides`. An `always` skill
+  whose target does not match falls back to the catalog (visible and loadable,
+  not inlined). `overrides` sets any skill to `always`, `catalog`, or `off`
+  without editing its `SKILL.md`. `win7-compat` and `powershell-2` default to
+  `always` with `targets: win7`.
+
+- Context: added token-budget mode (`memory.token_budget`, default true) with a
+  262144-token default window, CJK-aware token estimation calibrated from
+  `usage.prompt_tokens`, automatic summarization at `compact_at` (default 0.6),
+  and a stable/dynamic system prompt split so provider prefix caches survive
+  across turns.
+- Context: `/context` reports budget, calibration, cache hit, compactions and
+  prefix changes; `/compact` compacts older turns on demand. `/status` now shows
+  token-based history usage.
+- LLM: requests now send an explicit `max_tokens` (default 4096, capped at
+  window/3); `finish_reason=length` allows one auto-continuation per turn,
+  strips incomplete/invalid `<tool_call>` blocks from history, and asks for
+  shorter arguments or smaller steps; a second truncation stops the turn.
+- LLM transport: `timeout_seconds` default is now 600 (explicit old values such
+  as 120 are preserved), with separate streaming header timeout (60s), idle
+  timeout (45s), and bounded retries for `408`/`425`/`429`/`5xx`/network errors
+  using `Retry-After` or jittered exponential backoff. Certificate errors, 4xx
+  except 408/425/429, context cancellation, and timeouts are not retried.
+  `400` responses degrade optional `stream_options`/`stream`/reasoning fields
+  one at a time and remember the capability for the session.
+- LLM streaming: optional SSE transport behind `llm.stream` (default `false`,
+  overridable per model profile) with multi-line `data:` handling, `[DONE]`,
+  `stream_options.include_usage`, Unicode-safe accumulation, 1MB line / 8MB
+  stream / 1MB tool-argument caps, and automatic non-stream fallback when the
+  gateway rejects or ignores streaming. Compaction summaries force a short
+  non-streaming, reasoning-free request. The full reply is still accumulated
+  before tool parsing/display.
+- Observability: `/status` and perf JSONL now expose `ttft_ms`,
+  `stream_fallbacks`, `usage_missing`, and timeout counts
+  (`timeout_total`/`timeout_idle`/`timeout_header`).
+- Performance: `w7a` no longer starts PowerShell at launch to detect its
+  version; the version is read from the registry (or the PE resource). Startup
+  on the development host dropped from ~2.0s to ~25ms in-process.
+- Performance: simple external commands (`go test`, `git status`, `node ...`)
+  run through `cmd.exe` with a conservative fast path; PowerShell-specific
+  commands keep the existing encoded-command path. Can be disabled with
+  `command.fast_path=false`.
+- Performance: `run_command` output now keeps the head and the tail, and the
+  full text is written to `.w7a/artifacts`. `read_file` paginates by character
+  budget and reports the exact next offset.
+- Performance: grep now has file/byte/time scan budgets, a text-extension
+  filter, a literal fast path, and skips binary files before decoding.
+  ASCII text skips the ANSI code-page probe.
+- Performance: command processes are assigned to a Windows Job Object and use
+  `WaitDelay`, so timeouts/cancellation do not leave orphan process trees.
+- Observability: every turn records rounds, model/tool time, prompt/completion
+  and cached tokens, finish reasons, retries, and per-tool timings.
+  `W7A_PERF=1` appends JSONL to `.w7a/logs/perf.jsonl`; `startup` is shown in
+  the banner (stderr for `run`/`tools`, disable with `W7A_NO_STARTUP=1`).
+- Config: `W7A_BASE_URL`, `W7A_MODEL`, `W7A_API_KEY`, and `W7A_ACTIVE_MODEL`
+  override the active profile without writing secrets to `config/w7a.json`.
 - Added reasoning (thinking) support: a `reasoning` block on the top level or a
   model profile, and the `/think` chat command.
 - Dialects: `deepseek`, `openai`, `qwen`, `glm`, `custom` (via `extra_body`).

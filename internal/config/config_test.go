@@ -240,3 +240,142 @@ func TestLoadActiveModelProfileOverridesBaseModel(t *testing.T) {
 		t.Fatalf("Headers = %#v", resolved.Headers)
 	}
 }
+
+func TestTargetOSNormalizationAndResolution(t *testing.T) {
+	cases := map[string]string{
+		"":          "auto",
+		"auto":      "auto",
+		"host":      "auto",
+		"Windows 7": "win7",
+		"win7":      "win7",
+		"6.1":       "win7",
+		"10":        "win10",
+		"win10":     "win10",
+		"win11":     "win11",
+	}
+	for input, want := range cases {
+		if got, ok := NormalizeTargetOS(input); !ok || got != want {
+			t.Fatalf("NormalizeTargetOS(%q) = %q, %t; want %q, true", input, got, ok, want)
+		}
+	}
+	if _, ok := NormalizeTargetOS("windows-xp"); ok {
+		t.Fatal("unknown target must not be accepted")
+	}
+	if got := ResolveTarget("auto", "win10"); got != "win10" {
+		t.Fatalf("ResolveTarget(auto, win10) = %q", got)
+	}
+	if got := ResolveTarget("win7", "win10"); got != "win7" {
+		t.Fatalf("ResolveTarget(win7, win10) = %q", got)
+	}
+}
+
+func TestLoadRejectsInvalidTargetAndOverrides(t *testing.T) {
+	dir := t.TempDir()
+	badTarget := filepath.Join(dir, "target.json")
+	if err := os.WriteFile(badTarget, []byte(`{"prompt":{"target_os":"windows-xp"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(badTarget); err == nil {
+		t.Fatal("invalid prompt.target_os should fail to load")
+	}
+
+	badMode := filepath.Join(dir, "mode.json")
+	if err := os.WriteFile(badMode, []byte(`{"skills":{"overrides":{"win7-compat":"sometimes"}}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(badMode); err == nil {
+		t.Fatal("invalid skills.overrides mode should fail to load")
+	}
+}
+
+func TestLoadNormalizesSkillOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.json")
+	if err := os.WriteFile(path, []byte(`{
+		"prompt": {"target_os": "Windows 7"},
+		"skills": {"overrides": {"win7-compat": "Inline", "heavy": "disabled"}}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Prompt.TargetOS != "win7" {
+		t.Fatalf("Prompt.TargetOS = %q", cfg.Prompt.TargetOS)
+	}
+	if cfg.Skills.Overrides["win7-compat"] != "always" {
+		t.Fatalf("win7-compat override = %q", cfg.Skills.Overrides["win7-compat"])
+	}
+	if cfg.Skills.Overrides["heavy"] != "off" {
+		t.Fatalf("heavy override = %q", cfg.Skills.Overrides["heavy"])
+	}
+}
+
+func TestExampleConfigTargetsWindows7(t *testing.T) {
+	cfg, err := Load(filepath.Join("..", "..", "config", "w7a.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Prompt.TargetOS != "win7" {
+		t.Fatalf("example prompt.target_os = %q, want win7", cfg.Prompt.TargetOS)
+	}
+}
+
+func TestLLMDefaultsAndExplicitTimeoutPreserved(t *testing.T) {
+	cfg, err := Load(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TimeoutSeconds != 600 {
+		t.Fatalf("TimeoutSeconds = %d, want 600", cfg.TimeoutSeconds)
+	}
+	if cfg.LLM.Stream || cfg.LLM.HeaderTimeoutSeconds != 60 || cfg.LLM.IdleTimeoutSeconds != 45 ||
+		cfg.LLM.MaxRetries != 3 || cfg.LLM.RetryBaseMs != 500 {
+		t.Fatalf("LLM defaults = %#v", cfg.LLM)
+	}
+
+	path := filepath.Join(t.TempDir(), "w7a.json")
+	if err := os.WriteFile(path, []byte(`{
+		"timeout_seconds": 120,
+		"llm": {"stream": true, "idle_timeout_seconds": 10}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TimeoutSeconds != 120 {
+		t.Fatalf("explicit timeout = %d, want 120", loaded.TimeoutSeconds)
+	}
+	if !loaded.LLM.Stream || loaded.LLM.IdleTimeoutSeconds != 10 ||
+		loaded.LLM.HeaderTimeoutSeconds != 60 || loaded.LLM.MaxRetries != 3 {
+		t.Fatalf("LLM merged config = %#v", loaded.LLM)
+	}
+}
+
+func TestModelProfileStreamOverride(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w7a.json")
+	if err := os.WriteFile(path, []byte(`{
+		"llm": {"stream": true},
+		"models": {
+			"plain": {"model": "a", "stream": false},
+			"streamed": {"model": "b", "stream": true}
+		}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolveModel("plain").LLM.Stream {
+		t.Fatal("profile stream:false did not override base stream:true")
+	}
+	if !cfg.ResolveModel("streamed").LLM.Stream {
+		t.Fatal("profile stream:true was not applied")
+	}
+	if !cfg.ResolveModel("").LLM.Stream {
+		t.Fatal("base stream:true was lost")
+	}
+}

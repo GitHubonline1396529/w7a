@@ -107,27 +107,57 @@ func (t *readFileTool) Run(ctx context.Context, raw json.RawMessage) Result {
 		end = total
 	}
 
-	var b strings.Builder
-	fmt.Fprintf(&b, "<file path=%q encoding=%q lines=\"%d-%d/%d\">\n", abs, encoding, offset, end, total)
+	budget := t.rt.Tools.MaxReadChars
+	if budget <= 0 {
+		budget = 24000
+	}
+	reserve := 320
+	if budget <= reserve {
+		reserve = 0
+	}
+
+	var body strings.Builder
+	printed := 0
+	lastLine := start
 	for i := start; i < end; i++ {
 		line := strings.TrimSuffix(lines[i], "\r")
 		line = truncateLine(line, 2000)
-		fmt.Fprintf(&b, "%6d|%s\n", i+1, line)
+		entry := fmt.Sprintf("%6d|%s\n", i+1, line)
+		if budget > 0 && body.Len()+len(entry) > budget-reserve {
+			if printed == 0 {
+				entry = truncateRunesSuffix(entry, budget-reserve, "... [line truncated]\n")
+				body.WriteString(entry)
+				printed++
+				lastLine = i
+			}
+			break
+		}
+		body.WriteString(entry)
+		printed++
+		lastLine = i
 	}
+
+	lastOffset := offset
+	if printed > 0 {
+		lastOffset = lastLine + 1
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "<file path=%q encoding=%q lines=\"%d-%d/%d\">\n", abs, encoding, offset, lastOffset, total)
+	b.WriteString(body.String())
 	b.WriteString("</file>")
 	if truncated {
 		b.WriteString("\n[file was truncated while reading; use a smaller offset/limit or grep]")
 	}
-	if end < total {
-		fmt.Fprintf(&b, "\n[more lines available; continue with offset=%d]", end+1)
+	nextOffset := lastLine + 2
+	if printed == 0 {
+		nextOffset = offset
 	}
-	return Result{Content: truncateRunes(b.String(), t.rt.Tools.MaxReadChars)}
+	if nextOffset <= total {
+		fmt.Fprintf(&b, "\n[more lines available; continue with offset=%d]", nextOffset)
+	}
+	return Result{Content: b.String(), Truncated: nextOffset <= total || truncated}
 }
 
 func truncateLine(line string, max int) string {
-	runes := []rune(line)
-	if len(runes) <= max {
-		return line
-	}
-	return string(runes[:max]) + "... [line truncated]"
+	return truncateRunesSuffix(line, max, "... [line truncated]")
 }

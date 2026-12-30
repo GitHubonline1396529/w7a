@@ -145,5 +145,5 @@ func (t *listDirTool) Run(ctx context.Context, raw json.RawMessage) Result {
 	if len(entries) == 0 {
 		b.WriteString("[empty]\n")
 	}
-	return Result{Content: truncateRunes(b.String(), t.rt.Tools.MaxToolOutputChars)}
+	return Result{Content: b.String(), Truncated: len(entries) >= maxEntries}
 }

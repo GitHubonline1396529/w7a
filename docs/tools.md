@@ -12,6 +12,8 @@ the always-on `w7a-tool-call` skill.
 - Returns line-numbered text.
 - Rejects binary files.
 - Detects UTF-8 BOM, UTF-16 BOM, UTF-8, then ANSI/GBK.
+- Paginates by `tools.max_read_chars`; when truncated, the header and footer
+  report the exact `offset` for the next page.
 - Records the encoding and modification stamp for later write checks.
 
 ## write_file
@@ -61,8 +63,12 @@ the always-on `w7a-tool-call` skill.
 ```
 
 - Searches text files only.
-- Skips binary files.
-- Returns `path:line: text`.
+- Skips binary files and common dependency/build directories.
+- Scans at most 5000 files / 32MB / 3 seconds, and files larger than 2MB are
+  skipped. The result says when a budget was reached.
+- Returns `path:line: text`. Very large result sets are projected to
+  head + key lines + tail before being sent to the model; the full text is
+  available under `.w7a/artifacts`.
 
 ## run_command
 
@@ -71,9 +77,14 @@ the always-on `w7a-tool-call` skill.
 ```
 
 - Uses Windows PowerShell by default, `cmd.exe` when configured.
+- `command.fast_path` sends simple external commands (`go test`, `git`,
+  `node`, ...) through `cmd.exe`; PowerShell-specific syntax keeps the
+  PowerShell path.
 - PowerShell uses `-EncodedCommand`, `-NoProfile`, and `-NonInteractive`.
 - High-risk commands require confirmation.
-- Output is capped and decoded from UTF-8/OEM/ANSI.
+- The process tree is terminated on timeout/cancellation; output keeps the head
+  and the tail, and the full text is written to `.w7a/artifacts` when projected.
+- Output is decoded from UTF-8/OEM/ANSI.
 
 ## read_skill
 
@@ -84,4 +95,6 @@ the always-on `w7a-tool-call` skill.
 - Loads the full `SKILL.md` for a known skill.
 - Returns the body, base directory, and a small resource file list.
 - Does not reload a skill whose `<skill_content>` block is still in history.
-- `always: true` skills are already inlined in the system prompt.
+- `always: true` skills are already inlined in the system prompt, unless their
+  `targets` do not match the compatibility target; then they load like any
+  catalog skill.
