@@ -33,7 +33,7 @@ The script:
 2. runs `go test ./...`;
 3. builds `dist\w7a\w7a64.exe` (`GOARCH=amd64`);
 4. builds `dist\w7a\w7a32.exe` (`GOARCH=386`);
-5. copies `config`, `skills`, `docs`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, and the README files once;
+5. copies `config`, `skills`, `docs`, `LICENSE`, and the README files once;
 6. writes `checksums.txt`.
 
 ## Manual build
@@ -93,7 +93,6 @@ dist\w7a\
   w7a64.exe
   checksums.txt
   LICENSE
-  THIRD_PARTY_NOTICES.md
   README.md
   README.zh_CN.md
   config\
@@ -106,6 +105,7 @@ dist\w7a\
     windows-admin\
     skill-authoring\
   docs\
+    THIRD_PARTY_NOTICES.md
     quickstart.md
     user-manual-zh.md
     MANUAL-zh.txt
@@ -145,4 +145,4 @@ folder together when copying to a USB drive or another machine.
   signing, or an internal software share.
 - w7a is MIT-licensed; it is a downstream rework of win7-agent by Be-Young.
   Keep the upstream copyright notice in `LICENSE` and the third-party notices
-  in `THIRD_PARTY_NOTICES.md` when redistributing.
+  in `docs/THIRD_PARTY_NOTICES.md` when redistributing.

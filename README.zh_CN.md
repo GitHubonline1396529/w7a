@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-恭喜你找到了这个项目。
+恭喜你找到了这个神人项目。
 
 也许你和我一样只有 Windows 7 计算机可用，但是需要完成的工作却完全超出了人工能够做到的范围，必须使用 AI agent 工具，但是在网上搜索了一圈，找到了若干个类似的看上去完全是 AI 生成但是又能跑通的项目，不知道用哪个好。或者你也像我一样因此没有自己的生活。
 
@@ -16,7 +16,9 @@
 
 本项目和你先前看到的所有的这些开发者们用 coding agent 自己 vibe 出来的产物没有任何区别，唯一的不同之处在于本项目的作者本人真的在用。所以如果这里真的有什么问题的话我马上就能知道。
 
-本项目是一个向下兼容 Windows 7 操作系统的极小化的 AI agent 工具，基于 Go 1.20 开发编译构建。(这也是最后一个支持 Windows 7 的 Golang 版本，目前已经停止接受安全更新，关于这一点，请谨慎。) 本项目是基于 [Be-Young](https://github.com/Be-Young) 的类似项目 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发实现，其实全是 AI agent 自己改的，我保证除了这份 [README](README.md) 之外的文件我一个字都没写过。倒是顺手把 [MC5lan](https://github.com/MC5lan)/[WIN7Harness](https://github.com/MC5lan/WIN7Harness) 的各种优化逻辑全给“偷”了 ([WIN7Harness](https://github.com/MC5lan/WIN7Harness) 项目是基于 MIT 许可证发布的，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))。
+本项目是一个向下兼容 Windows 7 操作系统的极小化的 AI agent 工具，基于 Go 1.20 开发编译构建。(这也是最后一个支持 Windows 7 的 Golang 版本，目前已经停止接受安全更新，关于这一点，请谨慎。) 本项目是基于 [Be-Young](https://github.com/Be-Young) 的类似项目 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发实现，其实全是 AI agent 自己改的，我敢打包票除了这份 [README](README.zh_CN.md) 之外的文件我一个字都没写过。倒是顺手把 [MC5lan](https://github.com/MC5lan)/[WIN7Harness](https://github.com/MC5lan/WIN7Harness) 的各种优化逻辑全给“偷”了 ([WIN7Harness](https://github.com/MC5lan/WIN7Harness) 项目是基于 MIT 许可证发布的，详见 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md))。
+
+最开始还在 [Issue #2](https://github.com/Be-Young/win7-agent/issues/2) 里好端端的主动提出要给原项目开 PR，结果改代码伤透了，一个星期下来代码重构一大片改得妈都不认，给我点时间琢磨琢磨怎么把特性往上游提交。
 
 ### 观念与主旨
 
@@ -30,6 +32,8 @@
 - 将纯文本作为一等公民，通过提示词制止 AI Agent 输出 Markdown 文本，以便在不引入可能存在兼容性风险的渲染器的情况下取得最好的文本阅览效果。
 
 一切都是为了以解决特定问题为目的、在尽可能引入少的代码逻辑的前提下取得最好的工作效果。
+
+Free 这块，是自由的那个 Free；Geek 这块，是真不知道这东西怎么还待在 Windows 7 上跑的 Geek。
 
 ### 图标与设计
 
@@ -57,7 +61,7 @@
 
 ## 开源与许可
 
-本项目采用 [MIT 许可证](LICENSE)。本项目是基于 [Be-Young](https://github.com/Be-Young) 的 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发的衍生作品，上游同样采用 MIT 许可证，原始版权声明保留在 `LICENSE` 中。部分优化逻辑参考并改编自 [MC5lan](https://github.com/MC5lan) 的 [WIN7Harness](https://github.com/MC5lan/WIN7Harness)（MIT 许可证），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目采用 [MIT 许可证](LICENSE)。本项目是基于 [Be-Young](https://github.com/Be-Young) 的 [win7-agent](https://github.com/Be-Young/win7-agent) 二次开发的衍生作品，上游同样采用 MIT 许可证，原始版权声明保留在 `LICENSE` 中。部分优化逻辑参考并改编自 [MC5lan](https://github.com/MC5lan) 的 [WIN7Harness](https://github.com/MC5lan/WIN7Harness)（MIT 许可证），详见 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)。
 
 目前处于 Alpha 的内部验证阶段。当前版本号沿用旧项目的，迭代到了 v0.6.2，后续考虑重置和迁移。
 

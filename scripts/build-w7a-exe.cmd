@@ -54,7 +54,6 @@ xcopy config dist\w7a\config /E /I /Y >nul
 xcopy skills dist\w7a\skills /E /I /Y >nul
 xcopy docs dist\w7a\docs /E /I /Y >nul
 copy LICENSE dist\w7a\LICENSE >nul
-copy THIRD_PARTY_NOTICES.md dist\w7a\THIRD_PARTY_NOTICES.md >nul
 copy README.md dist\w7a\README.md >nul
 copy README.zh_CN.md dist\w7a\README.zh_CN.md >nul
 
